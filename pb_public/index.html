@@ -43,6 +43,7 @@ button:disabled{opacity:.45}
 .final{background:var(--no);color:#fff}
 .stop.try{background:#1769d2;color:#fff}
 .now{font-size:36px;overflow-wrap:anywhere}
+.langs{justify-content:flex-end;margin:0 0 10px}details+.langs{justify-content:flex-start;margin-top:16px}.langs button{min-height:44px;padding:6px 12px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{font-size:16px;font-weight:600}.chips [aria-pressed=true]{background:var(--ink);color:#fff}.chips [aria-pressed=false]{border-style:dashed;opacity:.75}
 .tabs{display:flex;gap:8px;overflow-x:auto;margin:16px -16px 0;padding:4px 16px}
 .tabs button{flex:none;display:flex;gap:10px;align-items:center;text-align:left;font-size:14px;font-weight:500;line-height:1.3;background:transparent}
@@ -68,8 +69,8 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const PLAY='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>',STOP='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
 
 const api=(path,o={})=>fetch('/api/tl/'+path,{...o,headers:{'Content-Type':'application/json','X-Player':token}});
-// Ten seconds from the middle of the clip. Pressing play again repeats the same ten seconds.
-const SNIP=10,from=()=>Math.max(0,(audio.duration||0)/2-SNIP/2);
+// Thirty seconds, centred on the middle of the song or clip. Pressing play again repeats the same part.
+const SNIP=30,from=()=>Math.max(0,(audio.duration||0)/2-SNIP/2);
 function playClip(){
   const jump=()=>{audio.currentTime=from()};
   if(audio.readyState)jump();else audio.addEventListener('loadedmetadata',jump,{once:true});
@@ -159,46 +160,61 @@ function render(){
   if(old&&id){const n=document.getElementById(id);if(n){n.value=old.v;n.focus();try{n.setSelectionRange(old.s,old.e)}catch{}}}
   drawQR();tick();
 }
-const mePlayer=()=>S.players.find(p=>p.id===S.me),byId=i=>S.players.find(p=>p.id===i)||{name:'Someone',cards:[]};
-const joinView=()=>`<h1>Tracklines</h1><p>Hear a song. Place it on your line, before or after the years you already have.</p>
-<form class="panel" data-form="join"><label for="name"><b>Your name</b></label><input id="name" maxlength="16" autocomplete="off" style="margin:8px 0 14px" value="${esc(store.get('tl-name')||'')}">
-<label for="code"><b>Room code</b></label><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" style="margin-top:8px;text-transform:uppercase;font-weight:800;letter-spacing:.15em" value="${esc(invited)}">
-<p><button class="go" value="join">Join the room</button></p><button class="link" value="new">Start a new room instead</button>${err?`<p class="warn">${esc(err)}</p>`:''}</form>`;
-const who=(p,extra='')=>`<div class="who ${p.on?'':'off'}" style="--c:${p.color}"><i class="dot"></i><b>${esc(p.name)}${p.id===S.me?' (you)':''}</b>${p.host?'<span class="small">Host</span>':''}${p.on?'':'<span class="small">Away</span>'}${extra}</div>`;
+// Each phone has its own language. X picks the English or the Swedish text.
+let lang=store.get('tl-lang')||(/^sv/i.test(navigator.language||'')?'sv':'en');
+const X=(en,sv)=>lang==='sv'?sv:en,of=n=>X(n+"'s",/[sxz]$/i.test(n)?n:n+'s'),cards=n=>`${n} ${X(n===1?'card':'cards','kort')}`;
+const SV={pop:'Pop',rock:'Rock',hiphop:'Hiphop',rnb:'R&B och soul',dance:'Dance',kpop:'K-pop',swedish:'Svenskt','60s':'60-tal och äldre','70s':'70-tal','80s':'80-tal','90s':'90-tal','00s':'00-tal','10s':'10-tal','20s':'20-tal',
+"Someone else has to play the song when it's your turn, so at least one more person has to join.":'Någon annan måste spela låten när det är din tur, så minst en person till måste gå med.',
+'Too few songs. Turn on more genres or decades, or add songs of your own.':'För få låtar. Slå på fler genrer eller årtionden, eller lägg till egna låtar.',
+'The song list ran out.':'Låtlistan tog slut.',
+'No playable songs left in that category, so the ticket was returned.':'Det finns inga spelbara låtar kvar i den kategorin, så biljetten lämnades tillbaka.',
+"Can't reach the song clips right now. The host can try again, or end the game and pick another music setting.":'Det går inte att hämta låtarna just nu. Värden kan försöka igen, eller avsluta spelet och välja en annan musikinställning.',
+'Type a name first.':'Skriv ett namn först.','Too many rooms are open. Try again later.':'För många rum är öppna. Försök igen senare.',
+'No room has that code. Check it with the host.':'Inget rum har den koden. Kolla med värden.','That room is full.':'Rummet är fullt.'};
+const fromServer=t=>lang==='sv'&&SV[t]||t,cat=k=>X(S.names[k],SV[k]);
+const langs=()=>`<div class="chips langs" role="group" aria-label="Language / Språk"><button data-lang="en" aria-pressed="${lang==='en'}">English</button><button data-lang="sv" aria-pressed="${lang==='sv'}">Svenska</button></div>`;
+const setLang=l=>{lang=l;document.documentElement.lang=l;net.textContent=X('Lost contact with the game. Trying again…','Tappade kontakten med spelet. Försöker igen…')};
+setLang(lang);
+const mePlayer=()=>S.players.find(p=>p.id===S.me),byId=i=>S.players.find(p=>p.id===i)||{name:X('Someone','Någon'),cards:[]};
+const joinView=()=>`${langs()}<h1>Tracklines</h1><p>${X('Hear a song. Place it on your line, before or after the years you already have.','Lyssna på en låt. Placera den på din tidslinje, före eller efter åren du redan har.')}</p>
+<form class="panel" data-form="join"><label for="name"><b>${X('Your name','Ditt namn')}</b></label><input id="name" maxlength="16" autocomplete="off" style="margin:8px 0 14px" value="${esc(store.get('tl-name')||'')}">
+<label for="code"><b>${X('Room code','Rumskod')}</b></label><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" style="margin-top:8px;text-transform:uppercase;font-weight:800;letter-spacing:.15em" value="${esc(invited)}">
+<p><button class="go" value="join">${X('Join the room','Gå med i rummet')}</button></p><button class="link" value="new">${X('Start a new room instead','Starta ett nytt rum i stället')}</button>${err?`<p class="warn">${esc(fromServer(err))}</p>`:''}</form>`;
+const who=(p,extra='')=>`<div class="who ${p.on?'':'off'}" style="--c:${p.color}"><i class="dot"></i><b>${esc(p.name)}${p.id===S.me?X(' (you)',' (du)'):''}</b>${p.host?`<span class="small">${X('Host','Värd')}</span>`:''}${p.on?'':`<span class="small">${X('Away','Borta')}</span>`}${extra}</div>`;
 const joinLink=()=>location.origin+'/?room='+S.code;
-const invite=()=>`<div class="panel"><b>Room code</b><div class="code">${esc(S.code)}</div><div class="small" style="overflow-wrap:anywhere">${esc(joinLink())}</div><div class="qr"></div><button data-act="copy" style="margin-top:10px">Copy invite link</button></div>`;
-const note=()=>S.note?`<p class="warn">${esc(S.note)}</p>`:'';
-const takeover=()=>S.players.some(p=>p.host&&!p.on)&&!S.isHost?'<p><button data-act="takeover">Host is away: take over as host</button></p>':'';
-const chip=(set,k,s)=>`<button data-toggle="${set}" data-key="${k}" aria-pressed="${s[set].includes(k)}">${esc(S.names[k])}</button>`;
+const invite=()=>`<div class="panel"><b>${X('Room code','Rumskod')}</b><div class="code">${esc(S.code)}</div><div class="small" style="overflow-wrap:anywhere">${esc(joinLink())}</div><div class="qr"></div><button data-act="copy" style="margin-top:10px">${X('Copy invite link','Kopiera inbjudningslänk')}</button></div>`;
+const note=()=>S.note?`<p class="warn">${esc(fromServer(S.note))}</p>`:'';
+const takeover=()=>S.players.some(p=>p.host&&!p.on)&&!S.isHost?`<p><button data-act="takeover">${X('Host is away: take over as host','Värden är borta: ta över som värd')}</button></p>`:'';
+const chip=(set,k,s)=>`<button data-toggle="${set}" data-key="${k}" aria-pressed="${s[set].includes(k)}">${esc(cat(k))}</button>`;
 function options(){
   const s=S.settings,opt=(v,t,c)=>`<option value="${v}" ${v==c?'selected':''}>${t}</option>`;
-  const help={own:'The host sees each song and opens it in Spotify. On the host\'s own turn, the next player does it. Whoever plays the song can\'t steal it.',
-    auto:'The game plays 10 seconds of each song on whichever phone presses play. You can play too.',
-    spotify:'The game plays 10 seconds of each song in your Spotify app, so you can play too. Needs Spotify Premium and a one-time setup.'}[s.source];
-  return `<h2>Game settings</h2><div class="panel">
-  <label for="source"><b>Music</b></label><select id="source" data-set="source" style="width:100%;margin-top:6px">${opt('auto','Automatic song clips',s.source)}${opt('own','Play songs in Spotify yourselves',s.source)}${opt('spotify','Spotify run by the game',s.source)}</select>
+  const help={own:X('The host sees each song and opens it in Spotify. On the host\'s own turn, the next player does it. Whoever plays the song can\'t steal it.','Värden ser varje låt och öppnar den i Spotify. När det är värdens egen tur gör nästa spelare det. Den som spelar låten kan inte stjäla den.'),
+    auto:X('The game plays up to 30 seconds of each song on whichever phone presses play. You can play too.','Spelet spelar upp till 30 sekunder av varje låt på den mobil som trycker på play. Du kan också vara med och spela.'),
+    spotify:X('The game plays 30 seconds of each song in your Spotify app, so you can play too. Needs Spotify Premium and a one-time setup.','Spelet spelar 30 sekunder av varje låt i din Spotify-app, så du kan också vara med. Kräver Spotify Premium och en engångsinställning.')}[s.source];
+  return `<h2>${X('Game settings','Spelinställningar')}</h2><div class="panel">
+  <label for="source"><b>${X('Music','Musik')}</b></label><select id="source" data-set="source" style="width:100%;margin-top:6px">${opt('auto',X('Automatic song clips','Automatiska låtklipp'),s.source)}${opt('own',X('Play songs in Spotify yourselves','Spela låtarna själva i Spotify'),s.source)}${opt('spotify',X('Spotify run by the game','Spotify styrt av spelet'),s.source)}</select>
   <p class="small">${help}</p>${s.source==='spotify'?spSetup():''}
-  <div class="row spread"><label for="target">Cards that start the final round</label><select id="target" data-set="target">${[5,8,10,15].map(n=>opt(n,n,s.target)).join('')}</select></div>
-  <p><b>Genres in the game</b></p><div class="chips">${s.allGenres.map(k=>chip('genres',k,s)).join('')}</div>
-  <p><b>Decades in the game</b></p><div class="chips">${s.allDecades.map(k=>chip('decades',k,s)).join('')}</div>
-  <p><b>${s.poolCount} songs in play</b></p>
-  <p><label for="block">Artists to leave out, one per line</label><textarea id="block" rows="2">${esc(s.block)}</textarea></p>
-  <p><label for="own">Your own songs, one per line: Title | Artist | Year | Genre (the genre is optional)</label><textarea id="own" rows="4">${esc(s.own)}</textarea></p>
-  <div class="row"><button data-act="saveOwn">Save both lists</button><span class="small">${s.ownCount} own songs saved</span></div></div>`;
+  <div class="row spread"><label for="target">${X('Cards that start the final round','Kort som startar slutrundan')}</label><select id="target" data-set="target">${[5,8,10,15].map(n=>opt(n,n,s.target)).join('')}</select></div>
+  <p><b>${X('Genres in the game','Genrer i spelet')}</b></p><div class="chips">${s.allGenres.map(k=>chip('genres',k,s)).join('')}</div>
+  <p><b>${X('Decades in the game','Årtionden i spelet')}</b></p><div class="chips">${s.allDecades.map(k=>chip('decades',k,s)).join('')}</div>
+  <p><b>${s.poolCount} ${X('songs in play','låtar i spelet')}</b></p>
+  <p><label for="block">${X('Artists to leave out, one per line','Artister att hoppa över, en per rad')}</label><textarea id="block" rows="2">${esc(s.block)}</textarea></p>
+  <p><label for="own">${X('Your own songs, one per line: Title | Artist | Year | Genre (the genre is optional)','Egna låtar, en per rad: Titel | Artist | År | Genre (genren är valfri)')}</label><textarea id="own" rows="4">${esc(s.own)}</textarea></p>
+  <div class="row"><button data-act="saveOwn">${X('Save both lists','Spara båda listorna')}</button><span class="small">${s.ownCount} ${X('own songs saved','egna låtar sparade')}</span></div></div>`;
 }
-const lobby=()=>`<h1>Tracklines</h1>${note()}${takeover()}${invite()}<h2>Players, in turn order</h2><div class="panel">${S.players.map(p=>who(p,S.isHost&&p.id!==S.me?`<button data-kick="${p.id}">Remove</button>`:'')).join('')}</div>
-${S.isHost?options():''}<button class="link" data-act="leave">Leave the game</button>
-<div class="dock"><div>${S.isHost?'<button class="go" data-act="start">Start the game</button>':'<b>Waiting for the host to start</b>'}</div></div>`;
+const lobby=()=>`${langs()}<h1>Tracklines</h1>${note()}${takeover()}${invite()}<h2>${X('Players, in turn order','Spelare, i turordning')}</h2><div class="panel">${S.players.map(p=>who(p,S.isHost&&p.id!==S.me?`<button data-kick="${p.id}">${X('Remove','Ta bort')}</button>`:'')).join('')}</div>
+${S.isHost?options():''}<button class="link" data-act="leave">${X('Leave the game','Lämna spelet')}</button>
+<div class="dock"><div>${S.isHost?`<button class="go" data-act="start">${X('Start the game','Starta spelet')}</button>`:`<b>${X('Waiting for the host to start','Väntar på att värden startar')}</b>`}</div></div>`;
 function tune(){
-  if(S.phase==='loading')return `<div class="tune"><div class="txt"><b>Finding a song…</b>${S.isHost&&S.note?'<button class="btn" data-act="retry">Try again</button>':''}</div></div>`;
+  if(S.phase==='loading')return `<div class="tune"><div class="txt"><b>${X('Finding a song…','Letar efter en låt…')}</b>${S.isHost&&S.note?`<button class="btn" data-act="retry">${X('Try again','Försök igen')}</button>`:''}</div></div>`;
   const s=S.song,c=S.remote?null:S.cue;
-  const btn=S.url?`<button data-act="play" id="play" aria-label="Play or pause">${PLAY}</button>`:S.remote&&S.isHost?`<button data-act="rplay" aria-label="Play in Spotify">${PLAY}</button>`:'';
+  const btn=S.url?`<button data-act="play" id="play" aria-label="${X('Play or pause','Spela eller pausa')}">${PLAY}</button>`:S.remote&&S.isHost?`<button data-act="rplay" aria-label="${X('Play in Spotify','Spela i Spotify')}">${PLAY}</button>`:'';
   const text=s?`<div class="year">${s.year}</div><b>${esc(s.title)}</b>${esc(s.artist)}`
-    :c?`<b>${esc(c.title)}</b>${esc(c.artist)}<div class="small">Only you see this. Play it for everyone.</div>`
-    :`<b>Mystery song</b><span class="small">${S.url?'Play it on one phone or speaker':S.remote?(S.isHost?'Plays in your Spotify app':'The host starts it in Spotify'):S.runner?esc(byId(S.runner).name)+' is playing it':'Playing now'}</span>`;
+    :c?`<b>${esc(c.title)}</b>${esc(c.artist)}<div class="small">${X('Only you see this. Play it for everyone.','Bara du ser det här. Spela den för alla.')}</div>`
+    :`<b>${X('Mystery song','Hemlig låt')}</b><span class="small">${S.url?X('Play it on one phone or speaker','Spela den på en mobil eller högtalare'):S.remote?(S.isHost?X('Plays in your Spotify app','Spelas i din Spotify-app'):X('The host starts it in Spotify','Värden startar den i Spotify')):S.runner?esc(byId(S.runner).name)+X(' is playing it',' spelar den'):X('Playing now','Spelas nu')}</span>`;
   return `<div class="tune">${btn}<div class="txt">${text}${S.url?'<div class="bar"><i id="bar"></i></div>':''}
-  ${c&&!s?`<a class="btn" target="_blank" rel="noopener" href="https://open.spotify.com/search/${encodeURIComponent(c.title+' '+c.artist)}">Open in Spotify</a>`:''}
-  ${S.remote&&S.isHost?'<button class="btn" data-act="rpause">Pause</button>':''}</div></div>${spNote&&S.isHost?`<p class="warn">${esc(spNote)}</p>`:''}`;
+  ${c&&!s?`<a class="btn" target="_blank" rel="noopener" href="https://open.spotify.com/search/${encodeURIComponent(c.title+' '+c.artist)}">${X('Open in Spotify','Öppna i Spotify')}</a>`:''}
+  ${S.remote&&S.isHost?`<button class="btn" data-act="rpause">${X('Pause','Pausa')}</button>`:''}</div></div>${spNote&&S.isHost?`<p class="warn">${esc(spNote)}</p>`:''}`;
 }
 const stop=(y,html,k='')=>`<div class="stop ${k}"><strong>${y}</strong><span>${html}</span></div>`;
 const canPlace=()=>S.phase==='place'&&S.turn===S.me,canSteal=()=>S.phase==='steal'&&S.asking===S.me;
@@ -207,60 +223,64 @@ function board(p){
   const mark=(i,h)=>{marks[i]=(marks[i]||'')+h};
   if(active&&(S.phase==='place'||S.phase==='steal')){
     const at=canPlace()?pick:S.slot;
-    if(at!==null)mark(at,stop('?',`<b>${esc(p.name)}</b><br>${S.phase==='place'?'Thinking of here':'Locked in'}`,'mine'));
-    S.steals.forEach(s=>mark(s.slot,stop('?',`<b>${esc(byId(s.id).name)}</b><br>Stealing here`,'try')));
-    if(canSteal()&&pick!==null)mark(pick,stop('?','<b>You</b><br>Steal here?','try'));
+    if(at!==null)mark(at,stop('?',`<b>${esc(p.name)}</b><br>${S.phase==='place'?X('Thinking of here','Funderar på här'):X('Placed here','Placerad här')}`,'mine'));
+    S.steals.forEach(s=>mark(s.slot,stop('?',`<b>${esc(byId(s.id).name)}</b><br>${X('Stealing here','Stjäl här')}`,'try')));
+    if(canSteal()&&pick!==null)mark(pick,stop('?',X('<b>You</b><br>Steal here?','<b>Du</b><br>Stjäla här?'),'try'));
   }
   if(active&&r&&!r.ok){
-    mark(S.slot,stop(S.song.year,`<b>${esc(p.name)}</b><br>Wrong spot`,'no'));
-    S.steals.forEach(s=>mark(s.slot,stop(S.song.year,`<b>${esc(byId(s.id).name)}</b><br>${s.ok?'Right spot':'Wrong spot'}`,s.ok?'ok':'no')));
+    mark(S.slot,stop(S.song.year,`<b>${esc(p.name)}</b><br>${X('Wrong spot','Fel plats')}`,'no'));
+    S.steals.forEach(s=>mark(s.slot,stop(S.song.year,`<b>${esc(byId(s.id).name)}</b><br>${s.ok?X('Right spot','Rätt plats'):X('Wrong spot','Fel plats')}`,s.ok?'ok':'no')));
   }
   let h='';
   for(let i=0;i<=p.cards.length;i++){
     const a=p.cards[i-1],b=p.cards[i];
-    h+=marks[i]||(open?`<button class="gap" data-gap="${i}">${a&&b?(a.year===b.year?`In ${a.year}`:`Between ${a.year} and ${b.year}`):b?`Before ${b.year}`:a?`After ${a.year}`:'Place it here'}</button>`:'');
-    if(b)h+=stop(b.year,`<b>${esc(b.title)}</b><br>${esc(b.artist)}${b.open?`<br><i>${active&&r&&!r.ok?'Lost':'Not locked in yet'}</i>`:''}`,r&&r.winner===p.id&&r.at===i?'ok':b.open?(active&&r&&!r.ok?'gone':'open'):'');
+    h+=marks[i]||(open?`<button class="gap" data-gap="${i}">${a&&b?(a.year===b.year?X(`In ${a.year}`,`Under ${a.year}`):X(`Between ${a.year} and ${b.year}`,`Mellan ${a.year} och ${b.year}`)):b?X(`Before ${b.year}`,`Före ${b.year}`):a?X(`After ${a.year}`,`Efter ${a.year}`):X('Place it here','Placera den här')}</button>`:'');
+    if(b)h+=stop(b.year,`<b>${esc(b.title)}</b><br>${esc(b.artist)}${b.open?`<br><i>${active&&r&&!r.ok?X('Lost','Förlorat'):X('Not locked in yet','Inte inlåst än')}</i>`:''}`,r&&r.winner===p.id&&r.at===i?'ok':b.open?(active&&r&&!r.ok?'gone':'open'):'');
   }
   return `<div class="line" style="--c:${p.color}">${h}</div>`;
 }
-const tickets=n=>`${n} ticket${n===1?'':'s'}`;
+const tickets=n=>`${n} ${X(n===1?'ticket':'tickets',n===1?'biljett':'biljetter')}`;
 const risk=p=>p.cards.filter(c=>c.open).length;
 function status(){
   const t=byId(S.turn),mine=S.turn===S.me,n=esc(t.name),r=S.result;
-  if(S.phase==='over'){const w=S.winners.map(i=>esc(byId(i).name));return `${w.join(' and ')} ${w.length>1?'win':'wins'}!`}
-  if(S.phase==='steal')return S.asking===S.me?`Is ${n} wrong?`:`Waiting for ${esc(byId(S.asking).name)}`;
-  if(r)return r.ok?(mine?'Right! Go on?':`${n} is right`):r.winner?`${r.winner===S.me?'You steal':esc(byId(r.winner).name)+' steals'} the card`:mine?'Wrong!':`${n} is wrong`;
-  return mine?'Your turn':`${n}'s turn`;
+  if(S.phase==='over'){const w=S.winners.map(i=>esc(byId(i).name));return `${w.join(X(' and ',' och '))} ${X(w.length>1?'win':'wins','vinner')}!`}
+  if(S.phase==='steal')return S.asking===S.me?X(`Is ${n} wrong?`,`Har ${n} fel?`):`${X('Waiting for','Väntar på')} ${esc(byId(S.asking).name)}`;
+  if(r&&r.ok)return mine?X('Right! Go on?','Rätt! Fortsätta?'):X(`${n} is right`,`${n} har rätt`);
+  if(r&&r.winner)return r.winner===S.me?X('You steal the card','Du stjäl kortet'):X(`${esc(byId(r.winner).name)} steals the card`,`${esc(byId(r.winner).name)} stjäl kortet`);
+  if(r)return mine?X('Wrong!','Fel!'):X(`${n} is wrong`,`${n} har fel`);
+  return mine?X('Your turn','Din tur'):`${of(n)} ${X('turn','tur')}`;
 }
 function game(){
   const ph=S.phase,over=ph==='over',mine=S.turn===S.me,may=mine||S.isHost,t=byId(S.turn),me=mePlayer();
   const seats=S.players;
   if(!seats.some(p=>p.id===viewing))viewing=seats.some(p=>p.id===S.turn)?S.turn:(seats[0]||{}).id;
   const v=byId(viewing);let dock='';
-  if(canPlace())dock=`<button class="go" data-act="lock" ${pick===null?'disabled':''}>${pick===null?'Tap a spot on your line':'Place it here'}</button>`;
-  else if(canSteal())dock=`<div class="row"><button class="go" style="flex:1" data-act="steal" ${pick===null?'disabled':''}>${pick===null?'Tap the right spot':'Use a ticket here'}</button><button style="min-height:54px" data-act="pass">Don't steal</button></div>`;
-  else if(ph==='steal')dock=`<div class="row spread"><b>${esc(byId(S.asking).name)} can steal or pass</b>${S.isHost||(mine&&S.canSkip)?'<button data-act="pass">Continue</button>':''}</div>`;
-  else if(ph==='reveal')dock=may?(S.result.ok?`<div class="row"><button class="go" style="flex:1 1 150px;width:auto" data-act="more">Keep going</button><button style="flex:1 1 150px;min-height:54px" data-act="next">Lock in ${risk(t)} card${risk(t)===1?'':'s'}</button></div>`:'<button class="go" data-act="next">Next turn</button>'):`<b>Waiting for ${esc(t.name)} or the host</b>`;
-  else if(over)dock=S.isHost?'<div class="row"><button class="go" style="flex:1" data-act="start">Play again</button><button data-act="lobby">Lobby</button></div>':'<b>Waiting for the host to start again</b>';
-  else dock=`<b>${ph==='loading'?'Finding a song…':`Waiting for ${esc(t.name)}`}</b>`;
-  const claim=ph==='reveal'&&may?`<div class="panel"><b>Did ${mine?'you':esc(t.name)} name the artist and the song?</b><button data-act="claim" style="width:100%;margin-top:8px" ${!S.claimed&&t.tickets>=5?'disabled':''}>${S.claimed?'Ticket given. Undo':t.tickets>=5?'Already at 5 tickets':'Yes, take a ticket'}</button></div>`:'';
-  const n=risk(t),who=mine?'you':esc(t.name),riskNote=!n||over?'':`<div class="panel">${S.result&&!S.result.ok?`<b>${mine?'You lose':esc(t.name)+' loses'} the ${n===1?'card':n+' cards'} from this turn</b>`:`<b>${n} card${n===1?'':'s'} at risk.</b> A wrong answer loses ${n===1?'it':'them'}, unless ${who} lock${mine?'':'s'} ${n===1?'it':'them'} in first.${!S.final&&t.cards.length>=S.target?` <b>Locking in now starts the final round.</b>`:''}`}</div>`;
-  const lead=Math.max(...S.players.filter(p=>p.id!==S.turn).map(p=>p.cards.length)),finalNote=!S.final||over?'':`<div class="panel final"><b>${mine?'Your':esc(t.name)+"'s"} last turn.</b> ${lead} cards is the score to beat. ${S.final.left?`${S.final.left} more to play after this.`:'This is the last one.'}</div>`;
-  const cats=S.cat?`<div class="panel"><b>Category: ${esc(S.names[S.cat])}</b></div>`:canPlace()&&me.tickets&&S.cats?.length?(picking?`<div class="panel"><b>Use a ticket for a new song from:</b><div class="chips" style="margin-top:10px">${S.cats.map(k=>`<button data-cat="${k}">${esc(S.names[k])}</button>`).join('')}</div><button class="link" data-act="cats">Never mind</button></div>`:'<button data-act="cats" style="width:100%;margin-bottom:6px">Use a ticket to pick the category</button>'):'';
-  return `<h1 class="now">${status()}</h1><div class="row spread small"><span>${S.final?'Final round':`Song ${S.round}, final round at ${S.target}`}</span><b>You have ${tickets(me.tickets)}</b></div>
+  if(canPlace())dock=`<button class="go" data-act="lock" ${pick===null?'disabled':''}>${pick===null?X('Tap a spot on your line','Tryck på en plats på linjen'):X('Place it here','Placera den här')}</button>`;
+  else if(canSteal())dock=`<div class="row"><button class="go" style="flex:1" data-act="steal" ${pick===null?'disabled':''}>${pick===null?X('Tap the right spot','Tryck på rätt plats'):X('Use a ticket here','Använd en biljett här')}</button><button style="min-height:54px" data-act="pass">${X('Don\'t steal','Stjäl inte')}</button></div>`;
+  else if(ph==='steal')dock=`<div class="row spread"><b>${esc(byId(S.asking).name)}${X(' can steal or pass',' kan stjäla eller stå över')}</b>${S.isHost||(mine&&S.canSkip)?`<button data-act="pass">${X('Continue','Gå vidare')}</button>`:''}</div>`;
+  else if(ph==='reveal')dock=may?(S.result.ok?`<div class="row"><button class="go" style="flex:1 1 150px;width:auto" data-act="more">${X('Keep going','Fortsätt')}</button><button style="flex:1 1 150px;min-height:54px" data-act="next">${X('Lock in','Lås in')} ${cards(risk(t))}</button></div>`:`<button class="go" data-act="next">${X('Next turn','Nästa tur')}</button>`):`<b>${X(`Waiting for ${esc(t.name)} or the host`,`Väntar på ${esc(t.name)} eller värden`)}</b>`;
+  else if(over)dock=S.isHost?`<div class="row"><button class="go" style="flex:1" data-act="start">${X('Play again','Spela igen')}</button><button data-act="lobby">Lobby</button></div>`:`<b>${X('Waiting for the host to start again','Väntar på att värden startar igen')}</b>`;
+  else dock=`<b>${ph==='loading'?X('Finding a song…','Letar efter en låt…'):`${X('Waiting for','Väntar på')} ${esc(t.name)}`}</b>`;
+  const claim=ph==='reveal'&&may?`<div class="panel"><b>${X(`Did ${mine?'you':esc(t.name)} name the artist and the song?`,`Kunde ${mine?'du':esc(t.name)} både artisten och låten?`)}</b><button data-act="claim" style="width:100%;margin-top:8px" ${!S.claimed&&t.tickets>=5?'disabled':''}>${S.claimed?X('Ticket given. Undo','Biljett utdelad. Ångra'):t.tickets>=5?X('Already at 5 tickets','Har redan 5 biljetter'):X('Yes, take a ticket','Ja, ta en biljett')}</button></div>`:'';
+  const n=risk(t),nm=esc(t.name),one=n===1,start=!S.final&&t.cards.length>=S.target?` <b>${X('Locking in now starts the final round.','Om korten låses in nu börjar slutrundan.')}</b>`:'';
+  const riskNote=!n||over?'':`<div class="panel">${S.result&&!S.result.ok?`<b>${X(`${mine?'You lose':nm+' loses'} the ${one?'card':n+' cards'} from this turn`,`${mine?'Du':nm} förlorar ${one?'kortet':n+' kort'} från den här turen`)}</b>`
+    :X(`<b>${cards(n)} at risk.</b> A wrong answer loses ${one?'it':'them'}, unless ${mine?'you lock':nm+' locks'} ${one?'it':'them'} in first.`,`<b>${cards(n)} kan förloras.</b> Ett fel svar tar ${one?'det':'dem'}, om ${mine?'du':nm} inte låser in ${one?'det':'dem'} först.`)+start}</div>`;
+  const lead=Math.max(...S.players.filter(p=>p.id!==S.turn).map(p=>p.cards.length)),finalNote=!S.final||over?'':`<div class="panel final"><b>${X(`${mine?'Your':of(nm)} last turn.`,`${mine?'Din':of(nm)} sista tur.`)}</b> ${X(`${cards(lead)} is the score to beat.`,`${cards(lead)} är resultatet att slå.`)} ${S.final.left?X(`${S.final.left} more to play after this.`,`${S.final.left} till ska spela efter det här.`):X('This is the last one.','Det här är den sista.')}</div>`;
+  const cats=S.cat?`<div class="panel"><b>${X('Category','Kategori')}: ${esc(cat(S.cat))}</b></div>`:canPlace()&&me.tickets&&S.cats?.length?(picking?`<div class="panel"><b>${X('Use a ticket for a new song from:','Använd en biljett för en ny låt från:')}</b><div class="chips" style="margin-top:10px">${S.cats.map(k=>`<button data-cat="${k}">${esc(cat(k))}</button>`).join('')}</div><button class="link" data-act="cats">${X('Never mind','Avbryt')}</button></div>`:`<button data-act="cats" style="width:100%;margin-bottom:6px">${X('Use a ticket to pick the category','Använd en biljett för att välja kategori')}</button>`):'';
+  return `<h1 class="now">${status()}</h1><div class="row spread small"><span>${S.final?X('Final round','Slutrunda'):X(`Song ${S.round}, final round at ${S.target}`,`Låt ${S.round}, slutrunda vid ${S.target}`)}</span><b>${X('You have','Du har')} ${tickets(me.tickets)}</b></div>
   ${note()}${takeover()}${finalNote}${over&&!S.song?'':tune()}${claim}${riskNote}${cats}
-  <div class="tabs" role="group" aria-label="Whose line to look at">${seats.map(p=>`<button data-view="${p.id}" class="${p.on?'':'off'}" aria-pressed="${p.id===viewing}" style="--c:${p.color}"><i class="dot"></i><span><b>${p.id===S.me?'You':esc(p.name)}</b>${p.cards.length} card${p.cards.length===1?'':'s'}, ${tickets(p.tickets)}${p.id===S.turn&&!over?'<br>Playing now':''}</span></button>`).join('')}</div>
-  <h2>${v.id===S.me?'Your line':esc(v.name)+"'s line"}</h2>${board(v)}
-  <div class="row" style="margin-top:22px">${S.isHost&&!over?`${ph==='place'?'<button data-act="skip">Different song</button><button data-act="skipturn">Skip this turn</button>':''}<button data-act="lobby">End game</button>`:''}<button class="link" data-act="leave">Leave</button></div>
-  <details class="small"><summary>Invite someone</summary>${invite()}</details>
+  <div class="tabs" role="group" aria-label="${X('Whose line to look at','Vems tidslinje som visas')}">${seats.map(p=>`<button data-view="${p.id}" class="${p.on?'':'off'}" aria-pressed="${p.id===viewing}" style="--c:${p.color}"><i class="dot"></i><span><b>${p.id===S.me?X('You','Du'):esc(p.name)}</b>${cards(p.cards.length)}, ${tickets(p.tickets)}${p.id===S.turn&&!over?'<br>'+X('Playing now','Spelar nu'):''}</span></button>`).join('')}</div>
+  <h2>${v.id===S.me?X('Your line','Din tidslinje'):of(esc(v.name))+X(' line',' tidslinje')}</h2>${board(v)}
+  <div class="row" style="margin-top:22px">${S.isHost&&!over?`${ph==='place'?`<button data-act="skip">${X('Different song','Annan låt')}</button><button data-act="skipturn">${X('Skip this turn','Hoppa över turen')}</button>`:''}<button data-act="lobby">${X('End game','Avsluta spelet')}</button>`:''}<button class="link" data-act="leave">${X('Leave','Lämna')}</button></div>
+  <details class="small"><summary>${X('Invite someone','Bjud in någon')}</summary>${invite()}</details>${langs()}
   <div class="dock"><div>${dock}</div></div>`;
 }
 // Spotify login and playback happen in the host's browser. The game server never sees the account.
 let sp=null,spNote='',spTimer=0;try{sp=JSON.parse(store.get('tl-sp'))}catch{}
 const spRedirect=location.origin+'/',b64=u=>btoa(String.fromCharCode(...new Uint8Array(u))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-const spSetup=()=>sp?'<p><b>Spotify is connected on this phone.</b></p>':`<ol class="small" style="padding-left:20px"><li>Open <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify's developer page</a>, log in and create an app. Any name works.</li><li>As redirect URI, enter <b style="overflow-wrap:anywhere">${esc(spRedirect)}</b> and tick Web API.</li><li>Copy the Client ID here.</li></ol><div class="row"><input id="spid" aria-label="Spotify Client ID" placeholder="Client ID" autocomplete="off" value="${esc(store.get('tl-spid')||'')}"><button data-act="splogin">Log in to Spotify</button></div>`;
+const spSetup=()=>sp?`<p><b>${X('Spotify is connected on this phone.','Spotify är anslutet på den här mobilen.')}</b></p>`:`<ol class="small" style="padding-left:20px">${X(`<li>Open <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify's developer page</a>, log in and create an app. Any name works.</li><li>As redirect URI, enter <b style="overflow-wrap:anywhere">${esc(spRedirect)}</b> and tick Web API.</li><li>Copy the Client ID here.</li>`,`<li>Öppna <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotifys utvecklarsida</a>, logga in och skapa en app. Vilket namn som helst går bra.</li><li>Skriv <b style="overflow-wrap:anywhere">${esc(spRedirect)}</b> som redirect URI och kryssa i Web API.</li><li>Kopiera ditt Client ID hit.</li>`)}</ol><div class="row"><input id="spid" aria-label="Spotify Client ID" placeholder="Client ID" autocomplete="off" value="${esc(store.get('tl-spid')||'')}"><button data-act="splogin">${X('Log in to Spotify','Logga in på Spotify')}</button></div>`;
 async function spLogin(id){
-  if(!/^[0-9a-zA-Z]{20,64}$/.test(id))return alertBox('That does not look like a Client ID.');
+  if(!/^[0-9a-zA-Z]{20,64}$/.test(id))return alertBox(X('That does not look like a Client ID.','Det där ser inte ut som ett Client ID.'));
   const v=b64(crypto.getRandomValues(new Uint8Array(48))),state=b64(crypto.getRandomValues(new Uint8Array(12)));
   store.set('tl-spid',id);store.set('tl-spv',JSON.stringify({v,state}));
   location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:id,response_type:'code',redirect_uri:spRedirect,state,scope:'user-modify-playback-state user-read-playback-state',code_challenge_method:'S256',code_challenge:b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)))});
@@ -287,17 +307,17 @@ const plain=s=>s.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f']/g,'')
 async function spPlay(on){
   clearTimeout(spTimer);const cue=S.cue||S.song;spNote='';
   try{
-    if(!sp){spNote='Spotify is not connected on this phone. End the game and connect it in the lobby.';return}
+    if(!sp){spNote=X('Spotify is not connected on this phone. End the game and connect it in the lobby.','Spotify är inte anslutet på den här mobilen. Avsluta spelet och anslut i lobbyn.');return}
     const list=((await(await spCall('GET','/me/player/devices')).json()).devices||[]).filter(d=>d.id&&!d.is_restricted),dev=list.find(d=>d.is_active)||list[0];
-    if(!dev){spNote='Open Spotify on the phone or speaker that should play, then try again.';return}
+    if(!dev){spNote=X('Open Spotify on the phone or speaker that should play, then try again.','Öppna Spotify på mobilen eller högtalaren som ska spela och försök igen.');return}
     if(!on){await spCall('PUT','/me/player/pause?device_id='+encodeURIComponent(dev.id));return}
     const r=await spCall('GET','/search?'+new URLSearchParams({type:'track',limit:10,q:`track:${cue.title} artist:${cue.artist}`}));
     if(!r.ok)throw 0;
     const hit=(await r.json()).tracks.items.find(t=>t&&bare(t.name).startsWith(bare(cue.title))&&plain(t.artists.map(a=>a.name).join(' ')).includes(bare(cue.artist)));
-    if(!hit){spNote='Spotify does not have this one. Pick a different song.';return}
+    if(!hit){spNote=X('Spotify does not have this one. Pick a different song.','Spotify har inte den här. Välj en annan låt.');return}
     const p=await spCall('PUT','/me/player/play?device_id='+encodeURIComponent(dev.id),{uris:[hit.uri],position_ms:Math.max(0,Math.floor((hit.duration_ms||0)/2)-SNIP*500)});
-    if(p.status===403)spNote='Spotify refused. Controlling playback needs a Premium account.';else if(!p.ok)throw 0;else spTimer=setTimeout(()=>spPlay(false),SNIP*1000);
-  }catch{spNote=sp?"Can't reach Spotify right now. Try again in a moment.":'The Spotify login ran out. End the game and log in again.'}
+    if(p.status===403)spNote=X('Spotify refused. Controlling playback needs a Premium account.','Spotify sa nej. Det krävs Premium för att styra uppspelningen.');else if(!p.ok)throw 0;else spTimer=setTimeout(()=>spPlay(false),SNIP*1000);
+  }catch{spNote=sp?X('Can\'t reach Spotify right now. Try again in a moment.','Det går inte att nå Spotify just nu. Försök igen om en stund.'):X('The Spotify login ran out. End the game and log in again.','Spotify-inloggningen har gått ut. Avsluta spelet och logga in igen.')}
   finally{render()}
 }
 function drawQR(){
@@ -322,25 +342,26 @@ let sure='';
 app.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b||b.closest('form'))return;
   if(b.dataset.gap){pick=+b.dataset.gap;render();if(canPlace())sendPick();return}
+  if(b.dataset.lang){store.set('tl-lang',b.dataset.lang);setLang(b.dataset.lang);return render()}
   if(b.dataset.view){viewing=b.dataset.view;return render()}
   if(b.dataset.toggle){const k=b.dataset.toggle,on=S.settings[k];return send({do:'set',...lists(),[k]:on.includes(b.dataset.key)?on.filter(x=>x!==b.dataset.key):[...on,b.dataset.key]})}
   if(b.dataset.cat)return send({do:'category',cat:b.dataset.cat,round:S.round});
   if(b.dataset.kick)return send({do:'kick',id:b.dataset.kick});
   const a=b.dataset.act;if(!a)return;
   if(a==='play'){
-    if(audio.paused){speaker=true;playClip().catch(()=>{b.nextElementSibling.querySelector('b').textContent='That clip would not play. The host can skip it.'})}
+    if(audio.paused){speaker=true;playClip().catch(()=>{b.nextElementSibling.querySelector('b').textContent=X('That clip would not play. The host can skip it.','Klippet gick inte att spela. Värden kan byta låt.')})}
     else{speaker=false;audio.pause()}
     return;
   }
-  if((a==='leave'||a==='lobby'&&S.phase!=='over')&&sure!==a){sure=a;b.textContent='Tap again to confirm';setTimeout(()=>{if(sure===a){sure='';render()}},3000);return}
+  if((a==='leave'||a==='lobby'&&S.phase!=='over')&&sure!==a){sure=a;b.textContent=X('Tap again to confirm','Tryck igen för att bekräfta');setTimeout(()=>{if(sure===a){sure='';render()}},3000);return}
   sure='';
   if(a==='cats'){picking=!picking;return render()}
   if(a==='lock'||a==='steal')return pick!==null&&send({do:a==='lock'?'place':'steal',slot:pick,round:S.round});
   if(a==='pass')return send({do:a,id:S.asking,round:S.round});
   if(a==='rplay'||a==='rpause')return spPlay(a==='rplay');
   if(a==='splogin')return spLogin(document.getElementById('spid').value.trim());
-  if(a==='copy'){try{await navigator.clipboard.writeText(joinLink());b.textContent='Copied'}catch{b.textContent='Hold the link above to copy it'}return}
-  if(a==='start'&&S.settings.source==='spotify'&&!sp){spNote='';err='';alertBox('Connect Spotify first, under Music.');return}
+  if(a==='copy'){try{await navigator.clipboard.writeText(joinLink());b.textContent=X('Copied','Kopierat')}catch{b.textContent=X('Hold the link above to copy it','Håll in länken ovan för att kopiera den')}return}
+  if(a==='start'&&S.settings.source==='spotify'&&!sp){spNote='';err='';alertBox(X('Connect Spotify first, under Music.','Anslut Spotify först, under Musik.'));return}
   if(a==='saveOwn')return send({do:'set',...lists()});
   if(a==='start'&&document.getElementById('own'))await send({do:'set',...lists()});
   if(a==='leave')audio.pause();

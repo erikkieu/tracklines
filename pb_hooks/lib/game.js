@@ -6,6 +6,7 @@ const MAX_TICKETS = 5, MAX_PLAYERS = 10, AWAY_MS = 5 * 60 * 1000, STEAL_MS = 15 
 
 const GENRES = { pop: "Pop", rock: "Rock", hiphop: "Hip hop", rnb: "R&B and soul", dance: "Dance", kpop: "K-pop", swedish: "Swedish" }
 const DECADES = { "60s": "60s and earlier", "70s": "70s", "80s": "80s", "90s": "90s", "00s": "2000s", "10s": "2010s", "20s": "2020s" }
+const ALIAS = { svenskt: "swedish", svensk: "swedish", rnb: "rnb", soul: "rnb", rap: "hiphop" }
 const NAMES = Object.assign({}, GENRES, DECADES), letters = s => s.toLowerCase().replace(/[^a-z]/g, "")
 
 function parse(text) {
@@ -15,7 +16,7 @@ function parse(text) {
     const genre = p.length >= 4 && !year.test(p[p.length - 1]) ? p.pop() : ""
     if (p.length < 3 || !year.test(p[p.length - 1])) continue
     let tags = genre.split(" ").filter(g => GENRES[g])
-    if (!tags.length) tags = [Object.keys(GENRES).find(k => letters(GENRES[k]) === letters(genre)) || "own"]
+    if (!tags.length) tags = [ALIAS[letters(genre)] || Object.keys(GENRES).find(k => letters(GENRES[k]) === letters(genre)) || "own"]
     out.push({ title: p.slice(0, -2).join(" - ").slice(0, 120), artist: p[p.length - 2].slice(0, 120), year: +p[p.length - 1], tags })
   }
   return out
