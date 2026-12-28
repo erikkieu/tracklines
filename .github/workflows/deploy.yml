@@ -1,7 +1,6 @@
 name: Deploy to PocketHost
+# Only runs when started by hand. The game is hosted on Render; see README.md.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read

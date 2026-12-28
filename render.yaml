@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: tracklines
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /api/health
