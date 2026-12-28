@@ -124,6 +124,13 @@ function outdated(s){
   try{if(sessionStorage.getItem('tl-build')===s.build)return false;sessionStorage.setItem('tl-build',s.build)}catch{return false}
   location.reload();return true;
 }
+// Songs this phone has seen, oldest first, so that new rooms start with songs the players haven't had.
+let heard=[],heardNow='',thisGame=new Set();try{heard=JSON.parse(store.get('tl-heard'))||[]}catch{}
+function remember(s){
+  const g=s.code+'/'+s.gen;if(g!==heardNow){heardNow=g;thisGame=new Set()}
+  const fresh=[...s.players.flatMap(p=>p.cards),...(s.song?[s.song]:[])].map(x=>x.title+'|'+x.artist).filter(k=>!thisGame.has(k)&&thisGame.add(k));
+  if(fresh.length){const f=new Set(fresh);heard=heard.filter(k=>!f.has(k)).concat([...f]).slice(-900);store.set('tl-heard',JSON.stringify(heard))}
+}
 function take(s,force){
   if(outdated(s))return;
   if(!s.me){
@@ -133,6 +140,7 @@ function take(s,force){
   }
   if(S&&S.me&&s.v<S.v)return;
   S=s;
+  remember(s);
   const k=[s.gen,s.round,s.phase==='steal'?s.asking:s.turn].join('/');
   if(k!==key){key=k;pick=null;picking=false;viewing=s.turn;spNote=''}
   const u=s.url||'';
@@ -376,7 +384,7 @@ app.addEventListener('change',e=>{
 app.addEventListener('submit',async e=>{
   e.preventDefault();
   const n=document.getElementById('name').value,c=document.getElementById('code').value.toUpperCase().trim();store.set('tl-name',n);invited=c;
-  send({do:e.submitter?.value==='new'?'new':'join',name:n,code:c});
+  send({do:e.submitter?.value==='new'?'new':'join',name:n,code:c,heard});
 });
 addEventListener('load',()=>{if(S)drawQR()});
 if(token){connect();refresh()}else take({me:null});

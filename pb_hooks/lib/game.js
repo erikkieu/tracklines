@@ -34,22 +34,36 @@ const shuffle = a => {
 // Genres that should turn up less often, as a share of the normal mix. The rest of their songs go to the
 // bottom of the deck, where they are still found when someone picks that category.
 const RARE = { kpop: 1 / 15 }
-function mix(songs) {
-  let top = shuffle(songs), bottom = []
+function mix(songs, heard) {
+  // Songs these players have already had come after all the new ones, longest ago first.
+  const when = {}
+  heard.forEach((k, i) => { when[k] = i })
+  const old = songs.filter(x => key(x) in when).sort((a, b) => when[key(b)] - when[key(a)]).map(x => Object.assign({ old: true }, x))
+  let top = shuffle(songs.filter(x => !(key(x) in when))), bottom = []
   for (const k in RARE) {
     const rare = top.filter(x => x.tags.includes(k)), others = top.filter(x => !x.tags.includes(k))
     const keep = Math.round(others.length * RARE[k] / (1 - RARE[k]))
     bottom = bottom.concat(rare.slice(keep))
     top = shuffle(others.concat(rare.slice(0, keep)))
   }
-  return bottom.concat(top)
+  return bottom.concat(old, top)
+}
+// What has been played: names of songs, oldest first. Phones remember it too and bring it along to new rooms.
+const MAX_HEARD = 900, key = x => x.title + "|" + x.artist
+function hear(g, x) { g.heard = g.heard.filter(k => k !== key(x)).concat(key(x)).slice(-MAX_HEARD) }
+function recall(g, list) {
+  if (!Array.isArray(list)) return
+  const known = {}, have = {}
+  parse(SONGS).forEach(x => { known[key(x)] = true })
+  g.heard.forEach(k => { have[k] = true })
+  g.heard = list.slice(-MAX_HEARD).filter(k => known[k] && !have[k] && (have[k] = true)).concat(g.heard).slice(-MAX_HEARD)
 }
 
 function create(code) {
   return clear({
     code, v: 0, gen: 0, round: 0, phase: "lobby", note: "", players: {}, order: [], host: null, turn: null,
     settings: { target: 10, source: "auto", genres: Object.keys(GENRES), decades: Object.keys(DECADES), own: "", block: "" },
-    deck: [], winners: [], cat: null, final: null,
+    deck: [], winners: [], cat: null, final: null, heard: [],
   })
 }
 function clear(g) {
@@ -71,7 +85,7 @@ function join(g, tok, id, name, now) {
   if (g.phase !== "lobby" && g.phase !== "over") deal(g, g.players[tok])
   g.v++
 }
-function deal(g, p) { p.cards = g.deck.length ? [g.deck.pop()] : []; p.tickets = 2 }
+function deal(g, p) { p.cards = g.deck.length ? [g.deck.pop()] : []; p.cards.forEach(c => { delete c.old; hear(g, c) }); p.tickets = 2 }
 
 // Every song the host's settings let in. The host's own songs always count.
 function pool(s) {
@@ -89,7 +103,7 @@ function start(g) {
   g.note = s.source === "own" && g.order.length < 2 ? "Someone else has to play the song when it's your turn, so at least one more person has to join."
     : songs.length < g.order.length + 5 ? "Too few songs. Turn on more genres or decades, or add songs of your own." : ""
   if (g.note) { g.phase = "lobby"; return }
-  Object.assign(g, { gen: g.gen + 1, deck: mix(songs), round: 0, winners: [], turn: null, final: null })
+  Object.assign(g, { gen: g.gen + 1, deck: mix(songs, g.heard), round: 0, winners: [], turn: null, final: null })
   for (const t of g.order) {
     Object.assign(g.players[t], { cards: [], tickets: 0 })
     deal(g, g.players[t])
@@ -136,7 +150,8 @@ function newSong(g) {
   if (g.cat) {
     // The player paid for a category, so bring one of its songs to the top.
     let i = g.deck.length - 1
-    while (i >= 0 && !fitsCat(g.deck[i], g.cat)) i--
+    while (i >= 0 && !(fitsCat(g.deck[i], g.cat) && !g.deck[i].old)) i--
+    if (i < 0) { i = g.deck.length - 1; while (i >= 0 && !fitsCat(g.deck[i], g.cat)) i-- }
     if (i >= 0) g.deck.push(g.deck.splice(i, 1)[0])
     else {
       g.cat = null
@@ -147,7 +162,7 @@ function newSong(g) {
   if (g.settings.source === "auto") g.phase = "loading"   // the route looks up a clip, then calls supply()
   else begin(g, null)
 }
-function begin(g, audio) { g.song = g.deck.pop(); g.audio = audio; g.round++; g.phase = "place" }
+function begin(g, audio) { g.song = g.deck.pop(); delete g.song.old; hear(g, g.song); g.audio = audio; g.round++; g.phase = "place" }
 
 // Result of a clip lookup for the top song: an address, null (no clip exists) or undefined (lookup failed).
 function supply(g, gen, title, found) {
@@ -304,4 +319,4 @@ function view(g, tok, now, online) {
   return out
 }
 
-module.exports = { create, join, act, view, supply, matches, parse, MAX_PLAYERS }
+module.exports = { create, recall, join, act, view, supply, matches, parse, MAX_PLAYERS }
