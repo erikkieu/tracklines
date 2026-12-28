@@ -34,7 +34,7 @@ function create(code) {
   return clear({
     code, v: 0, gen: 0, round: 0, phase: "lobby", note: "", players: {}, order: [], host: null, turn: null,
     settings: { target: 10, source: "auto", genres: Object.keys(GENRES), decades: Object.keys(DECADES), own: "", block: "" },
-    deck: [], winners: [], cat: null,
+    deck: [], winners: [], cat: null, final: null,
   })
 }
 function clear(g) {
@@ -74,7 +74,7 @@ function start(g) {
   g.note = s.source === "own" && g.order.length < 2 ? "Someone else has to play the song when it's your turn, so at least one more person has to join."
     : songs.length < g.order.length + 5 ? "Too few songs. Turn on more genres or decades, or add songs of your own." : ""
   if (g.note) { g.phase = "lobby"; return }
-  Object.assign(g, { gen: g.gen + 1, deck: shuffle(songs), round: 0, winners: [], turn: null })
+  Object.assign(g, { gen: g.gen + 1, deck: shuffle(songs), round: 0, winners: [], turn: null, final: null })
   for (const t of g.order) {
     Object.assign(g.players[t], { cards: [], tickets: 0 })
     deal(g, g.players[t])
@@ -93,16 +93,29 @@ function nextTurn(g) {
   settle(g)
   const r = rota(g)
   if (!r.length) return toLobby(g)
-  g.turn = r[(r.indexOf(g.turn) + 1) % r.length]
+  const at = r.indexOf(g.turn)
+  if (!g.final) {
+    // Reaching the target with locked-in cards gives everybody else exactly one last turn.
+    const first = r.find(t => g.players[t].cards.length >= g.settings.target)
+    if (first) g.final = { by: g.players[first].id, left: r.slice(at + 1).concat(r.slice(0, at + 1)).filter(t => t !== first) }
+  }
+  if (g.final) {
+    if (!g.final.left.length) return finish(g, "")
+    g.turn = g.final.left.shift()
+  } else g.turn = r[(at + 1) % r.length]
   g.cat = null
   newSong(g)
+}
+// Most cards wins, then most tickets. Anything still equal is shared.
+function finish(g, note) {
+  const score = p => p.cards.length * 100 + p.tickets, all = rota(g).map(t => g.players[t]), best = Math.max(...all.map(score))
+  over(g, all.filter(p => score(p) === best).map(p => p.id), note)
 }
 function newSong(g) {
   clear(g)
   if (!g.deck.length) {
     settle(g)
-    const score = p => p.cards.length * 100 + p.tickets, all = rota(g).map(t => g.players[t]), best = Math.max(...all.map(score))
-    return over(g, all.filter(p => score(p) === best).map(p => p.id), "The song list ran out.")
+    return finish(g, "The song list ran out.")
   }
   g.note = ""
   if (g.cat) {
@@ -157,13 +170,9 @@ function reveal(g) {
   p.cards.splice(at, 0, ok ? Object.assign({ open: true }, g.song) : g.song)
   g.result.winner = p.id
   g.result.at = at
-  if (p.cards.length >= g.settings.target) {
-    settle(g)
-    over(g, [p.id], "")
-  }
 }
 function over(g, winners, note) { g.phase = "over"; g.winners = winners; g.note = note }
-function toLobby(g) { clear(g); Object.assign(g, { gen: g.gen + 1, phase: "lobby", note: "", turn: null, deck: [] }) }
+function toLobby(g) { clear(g); Object.assign(g, { gen: g.gen + 1, phase: "lobby", note: "", turn: null, deck: [], final: null }) }
 
 function remove(g, tok) {
   const r = rota(g), playing = g.phase !== "lobby" && g.phase !== "over", moved = tok === g.turn
@@ -172,6 +181,7 @@ function remove(g, tok) {
   g.order = g.order.filter(t => t !== tok)
   g.queue = g.queue.filter(t => t !== tok)
   g.steals = g.steals.filter(s => s.tok !== tok)
+  if (g.final) g.final.left = g.final.left.filter(t => t !== tok)
   if (g.host === tok) g.host = g.order[0] || null
   if (!g.order.length || (playing && g.settings.source === "own" && g.order.length < 2)) return toLobby(g)
   if (playing && moved) nextTurn(g)
@@ -263,7 +273,7 @@ function view(g, tok, now, online) {
     v: g.v, gen: g.gen, code: g.code, phase: g.phase, round: g.round, note: g.note, target: g.settings.target, source: src,
     me: me.id, turn: id(g.turn), asking: g.phase === "steal" ? id(g.queue[0]) : null, slot: g.slot,
     steals: g.steals.map(s => ({ id: id(s.tok), slot: s.slot, ok: s.ok })), hint: g.hint, cat: g.cat, names: NAMES, claimed: g.claimed,
-    result: g.result, winners: g.winners, song: shown ? g.song : null,
+    result: g.result, final: g.final && { by: g.final.by, left: g.final.left.length }, winners: g.winners, song: shown ? g.song : null,
     url: live && src === "auto" ? g.audio : null, remote: live && src === "spotify",
     players: g.order.map(t => {
       const p = g.players[t]
