@@ -47,7 +47,7 @@ function create(code) {
   })
 }
 function clear(g) {
-  return Object.assign(g, { song: null, audio: null, slot: null, hint: null, result: null, queue: [], steals: [], claimed: false })
+  return Object.assign(g, { song: null, audio: null, slot: null, result: null, queue: [], steals: [], claimed: false })
 }
 const rota = g => g.order
 // With "own" music someone has to see the title to play the song: the host, or the next player when it is the
@@ -201,7 +201,7 @@ function act(g, tok, d, now, online) {
   const p = g.players[tok], host = tok === g.host, mine = tok === g.turn
   const slot = Number.isInteger(d.slot) ? d.slot : null, before = JSON.stringify(g)
   p.seen = now
-  const timed = ["pick", "place", "steal", "pass", "claim", "next", "more", "skip", "hint", "skipturn", "category"]
+  const timed = ["pick", "place", "steal", "pass", "claim", "next", "more", "skip", "skipturn", "category"]
   if (timed.includes(d.do) && d.round !== g.round) return false     // a tap meant for an earlier song
   switch (d.do) {
     case "pick": case "place":
@@ -232,9 +232,6 @@ function act(g, tok, d, now, online) {
         if (g.claimed) { q.tickets--; g.claimed = false }
         else if (q.tickets < MAX_TICKETS) { q.tickets++; g.claimed = true }
       }
-      break
-    case "hint":
-      if (g.phase === "place" && mine && p.tickets > 0 && g.hint === null) { p.tickets--; g.hint = Math.floor(g.song.year / 10) * 10 }
       break
     case "category":
       if (g.phase === "place" && mine && p.tickets > 0 && !g.cat && categories(g).includes(d.cat)) { p.tickets--; g.cat = d.cat; newSong(g) }
@@ -281,7 +278,7 @@ function view(g, tok, now, online) {
   const out = {
     v: g.v, gen: g.gen, code: g.code, phase: g.phase, round: g.round, note: g.note, target: g.settings.target, source: src,
     me: me.id, turn: id(g.turn), asking: g.phase === "steal" ? id(g.queue[0]) : null, slot: g.slot,
-    steals: g.steals.map(s => ({ id: id(s.tok), slot: s.slot, ok: s.ok })), hint: g.hint, cat: g.cat, names: NAMES, claimed: g.claimed,
+    steals: g.steals.map(s => ({ id: id(s.tok), slot: s.slot, ok: s.ok })), cat: g.cat, names: NAMES, claimed: g.claimed,
     result: g.result, final: g.final && { by: g.final.by, left: g.final.left.length }, winners: g.winners, song: shown ? g.song : null,
     url: live && src === "auto" ? g.audio : null, remote: live && src === "spotify",
     players: g.order.map(t => {
