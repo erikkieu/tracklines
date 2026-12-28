@@ -116,7 +116,15 @@ async function post(d){
     return o;
   }catch{fails=2;net.hidden=false;return{}}
 }
+// If the game was updated since this page loaded, load the new page. Tries once per version.
+const BUILD='__BUILD__';
+function outdated(s){
+  if(!s.build||BUILD[0]==='_'||s.build===BUILD)return false;
+  try{if(sessionStorage.getItem('tl-build')===s.build)return false;sessionStorage.setItem('tl-build',s.build)}catch{return false}
+  location.reload();return true;
+}
 function take(s,force){
+  if(outdated(s))return;
   if(!s.me){
     // Left, removed, or the room is gone.
     if(token){token='';store.set('tl-token','');audio.pause();if(live)live.close();live=null}

@@ -138,4 +138,10 @@ function clip(song) {
   } catch (_) { return undefined }
 }
 
-module.exports = { ensure, enter, act, state }
+// The page, stamped with a fingerprint of itself, so that a phone with an old copy can notice and reload.
+function page() {
+  const html = toString($os.readFile(`${__hooks}/../pb_public/index.html`)), build = $security.md5(html).slice(0, 10)
+  return { html: html.replace("__BUILD__", build), build }
+}
+
+module.exports = { page, ensure, enter, act, state }
