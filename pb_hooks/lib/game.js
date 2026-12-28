@@ -2,7 +2,7 @@
 // Phases: lobby, loading, place (one player), steal (others in turn order), reveal, over.
 const SONGS = require(`${typeof __hooks === "undefined" ? ".." : __hooks}/lib/songs.js`)
 const COLORS = ["#d62839", "#1769d2", "#0b8457", "#8b3fc7", "#c4570c", "#0a7f91", "#c02a83", "#59616e", "#6b4a1f", "#2f3e9e"]
-const MAX_TICKETS = 5, MAX_PLAYERS = 10, AWAY_MS = 5 * 60 * 1000
+const MAX_TICKETS = 5, MAX_PLAYERS = 10, AWAY_MS = 5 * 60 * 1000, STEAL_MS = 15 * 1000
 
 const GENRES = { pop: "Pop", rock: "Rock", hiphop: "Hip hop", rnb: "R&B and soul", dance: "Dance", kpop: "K-pop", swedish: "Swedish" }
 const DECADES = { "60s": "60s and earlier", "70s": "70s", "80s": "80s", "90s": "90s", "00s": "2000s", "10s": "2010s", "20s": "2020s" }
@@ -116,11 +116,12 @@ function supply(g, gen, title, found) {
   g.v++
 }
 
-function lockIn(g) {
+function lockIn(g, now) {
   const r = rota(g), i = r.indexOf(g.turn)
   // Whoever sits next after the player gets the first chance to steal.
   g.queue = r.slice(i + 1).concat(r.slice(0, i)).filter(t => g.players[t].tickets > 0)
   g.phase = "steal"
+  g.askedAt = now
   ask(g)
 }
 function ask(g) { if (g.phase === "steal" && (!g.queue.length || !freeSlots(g).length)) reveal(g) }
@@ -169,7 +170,7 @@ function act(g, tok, d, now, online) {
     case "pick": case "place":
       if (g.phase === "place" && mine && slot !== null && slot >= 0 && slot <= p.cards.length) {
         g.slot = slot
-        if (d.do === "place") lockIn(g)
+        if (d.do === "place") lockIn(g, now)
       }
       break
     case "steal":
@@ -177,11 +178,16 @@ function act(g, tok, d, now, online) {
         p.tickets--
         g.steals.push({ tok, slot, ok: null })
         g.queue.shift()
+        g.askedAt = now
         ask(g)
       }
       break
     case "pass":
-      if (g.phase === "steal" && g.players[g.queue[0]].id === d.id && (g.queue[0] === tok || host)) { g.queue.shift(); ask(g) }
+      if (g.phase === "steal" && g.players[g.queue[0]].id === d.id && (g.queue[0] === tok || host || (mine && now - g.askedAt >= STEAL_MS))) {
+        g.queue.shift()
+        g.askedAt = now
+        ask(g)
+      }
       break
     case "claim":
       if (g.phase === "reveal" && (mine || host)) {
@@ -244,6 +250,8 @@ function view(g, tok, now, online) {
     }),
   }
   if (tok === g.turn && g.phase === "place" && !g.cat) out.cats = categories(g)
+  // The player can move on when someone takes too long to decide.
+  if (tok === g.turn && g.phase === "steal") out.canSkip = now - g.askedAt >= STEAL_MS
   if (tok === g.host) {
     out.isHost = true
     out.settings = Object.assign({ ownCount: parse(g.settings.own).length, poolCount: pool(g.settings).length, allGenres: Object.keys(GENRES), allDecades: Object.keys(DECADES) }, g.settings)

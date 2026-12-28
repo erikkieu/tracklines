@@ -60,7 +60,7 @@ button:disabled{opacity:.45}
 const app=document.getElementById('app'),net=document.getElementById('net');
 const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
 let invited=(new URLSearchParams(location.search).get('room')||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,5);
-let token=store.get('tl-token')||'',S=null,seen='',pick=null,picking=false,viewing=null,key='',err='',busy=Promise.resolve(),held=false,late=false,fails=0,speaker=false;
+let token=store.get('tl-token')||'',S=null,seen='',pick=null,picking=false,viewing=null,key='',err='',busy=Promise.resolve(),held=0,late=false,fails=0,speaker=false;
 const audio=new Audio();audio.preload='auto';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const PLAY='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>',STOP='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
@@ -74,9 +74,9 @@ function playClip(){
   return audio.play();
 }
 audio.addEventListener('timeupdate',()=>{if(!audio.paused&&audio.currentTime>=from()+SNIP)audio.pause()});
-async function refresh(){
+async function refresh(force=true){
   if(!token)return;
-  try{const r=await api('state');if(!r.ok)throw 0;take(await r.json(),true);fails=0}catch{fails++}
+  try{const r=await api('state');if(!r.ok)throw 0;take(await r.json(),force);fails=0;net.hidden=true}catch{fails++}
   net.hidden=fails<2;
 }
 // One live connection per phone. The server sends this player's view whenever something changes.
@@ -95,8 +95,11 @@ function connect(){
   es.addEventListener(topic,e=>take(JSON.parse(e.data)));
   es.onerror=()=>{if(live===es&&es.readyState===2){net.hidden=false;setTimeout(()=>live===es&&connect(),4000)}};
 }
-setInterval(()=>{if(!document.hidden)refresh()},120000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&token){if(!live||live.readyState===2)connect();else refresh()}});
+// Safety net: phones drop live connections without noticing, so also ask now and then.
+// PocketHost limits requests per hour, so ask less often there.
+setInterval(()=>{if(!document.hidden)refresh(false)},location.hostname.endsWith('pockethost.io')?120000:4000);
+setInterval(()=>{if(late&&!touching())render()},500);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&token){connect();refresh()}});
 
 // Actions run one at a time, so a quick second tap is never lost.
 function send(d){return busy=busy.then(()=>post(d))}
@@ -126,13 +129,15 @@ function take(s,force){
     audio.dataset.u=u;audio.pause();
     if(u){audio.src=u;if(speaker)playClip().catch(()=>{})}
   }
-  const sig=s.v+'/'+s.me;
+  const sig=[s.v,s.me,s.canSkip].join('/');
   if(sig!==seen||force){
     seen=sig;
     // Don't redraw under a finger or an open menu.
-    if(!force&&(held||document.activeElement?.tagName==='SELECT'))late=true;else render();
+    if(!force&&touching())late=true;else render();
   }
 }
+// A press counts for 1.5 seconds at most, in case the phone never reports that it ended.
+const touching=()=>Date.now()-held<1500||(document.activeElement?.tagName==='SELECT'&&/lobby|over/.test(S?.phase));
 function render(){
   late=false;
   const a=document.activeElement,id=a&&a.id,editing=a&&/INPUT|TEXTAREA/.test(a.tagName)&&a.type!=='checkbox';
@@ -212,7 +217,7 @@ const tickets=n=>`${n} ticket${n===1?'':'s'}`;
 function status(){
   const t=byId(S.turn),mine=S.turn===S.me,n=esc(t.name),r=S.result;
   if(S.phase==='over'){const w=S.winners.map(i=>esc(byId(i).name));return `${w.join(' and ')} ${w.length>1?'win':'wins'}!`}
-  if(S.phase==='steal')return S.asking===S.me?`Is ${n} wrong?`:`${esc(byId(S.asking).name)} can steal`;
+  if(S.phase==='steal')return S.asking===S.me?`Is ${n} wrong?`:`Waiting for ${esc(byId(S.asking).name)}`;
   if(r)return r.ok?`${mine?'You keep':n+' keeps'} the card`:r.winner?`${r.winner===S.me?'You steal':esc(byId(r.winner).name)+' steals'} the card`:'Nobody gets the card';
   return mine?'Your turn':`${n}'s turn`;
 }
@@ -222,8 +227,8 @@ function game(){
   if(!seats.some(p=>p.id===viewing))viewing=seats.some(p=>p.id===S.turn)?S.turn:(seats[0]||{}).id;
   const v=byId(viewing);let dock='';
   if(canPlace())dock=`<button class="go" data-act="lock" ${pick===null?'disabled':''}>${pick===null?'Tap a spot on your line':'Lock it in'}</button>`;
-  else if(canSteal())dock=`<div class="row"><button class="go" style="flex:1" data-act="steal" ${pick===null?'disabled':''}>${pick===null?'Tap the right spot':'Use a ticket here'}</button><button style="min-height:54px" data-act="pass">Pass</button></div>`;
-  else if(ph==='steal')dock=`<div class="row spread"><b>Waiting for ${esc(byId(S.asking).name)}</b>${S.isHost?'<button data-act="pass">Pass for them</button>':''}</div>`;
+  else if(canSteal())dock=`<div class="row"><button class="go" style="flex:1" data-act="steal" ${pick===null?'disabled':''}>${pick===null?'Tap the right spot':'Use a ticket here'}</button><button style="min-height:54px" data-act="pass">Don't steal</button></div>`;
+  else if(ph==='steal')dock=`<div class="row spread"><b>${esc(byId(S.asking).name)} can steal or pass</b>${S.isHost||(mine&&S.canSkip)?'<button data-act="pass">Continue</button>':''}</div>`;
   else if(ph==='reveal')dock=may?'<button class="go" data-act="next">Next turn</button>':`<b>Waiting for ${esc(t.name)} or the host</b>`;
   else if(over)dock=S.isHost?'<div class="row"><button class="go" style="flex:1" data-act="start">Play again</button><button data-act="lobby">Lobby</button></div>':'<b>Waiting for the host to start again</b>';
   else dock=`<b>${ph==='loading'?'Finding a song…':`Waiting for ${esc(t.name)}`}</b>`;
@@ -295,8 +300,8 @@ function tick(){
 ['timeupdate','play','pause','ended'].forEach(e=>audio.addEventListener(e,tick));
 // Share where the player is thinking of placing it, at most once a second.
 let pt=0;const sendPick=()=>{clearTimeout(pt);pt=setTimeout(()=>canPlace()&&pick!==null&&send({do:'pick',slot:pick,round:S.round}),1000)};
-const flush=()=>setTimeout(()=>{held=false;if(late)render()},50);
-addEventListener('pointerdown',()=>held=true);
+const flush=()=>setTimeout(()=>{held=0;if(late)render()},50);
+addEventListener('pointerdown',()=>held=Date.now());
 ['pointerup','pointercancel'].forEach(e=>addEventListener(e,flush));
 app.addEventListener('focusout',e=>{if(e.target.tagName==='SELECT')flush()});
 const alertBox=t=>{let p=document.getElementById('say')||document.createElement('p');p.id='say';p.className='warn';p.textContent=t;app.querySelector('h1').after(p);scrollTo(0,0)};
