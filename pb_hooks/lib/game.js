@@ -32,15 +32,21 @@ const shuffle = a => {
 
 function create(code) {
   return clear({
-    code, v: 0, gen: 0, round: 0, phase: "lobby", note: "", players: {}, order: [], host: null, dj: null, turn: null,
-    settings: { target: 10, source: "own", genres: Object.keys(GENRES), decades: Object.keys(DECADES), own: "", block: "" },
+    code, v: 0, gen: 0, round: 0, phase: "lobby", note: "", players: {}, order: [], host: null, turn: null,
+    settings: { target: 10, source: "auto", genres: Object.keys(GENRES), decades: Object.keys(DECADES), own: "", block: "" },
     deck: [], winners: [], cat: null,
   })
 }
 function clear(g) {
   return Object.assign(g, { song: null, audio: null, slot: null, hint: null, result: null, queue: [], steals: [], claimed: false })
 }
-const rota = g => g.order.filter(t => t !== g.dj)
+const rota = g => g.order
+// With "own" music someone has to see the title to play the song: the host, or the next player when it is the
+// host's own turn. That person sits out the stealing for this song.
+function runner(g) {
+  if (g.settings.source !== "own" || !g.turn) return null
+  return g.turn !== g.host ? g.host : g.order[(g.order.indexOf(g.turn) + 1) % g.order.length]
+}
 
 function join(g, tok, id, name, now) {
   const used = g.order.map(t => g.players[t].color)
@@ -64,19 +70,27 @@ const categories = g => g.settings.genres.concat(g.settings.decades).filter(k =>
 
 function start(g) {
   const s = g.settings
-  g.dj = s.source === "own" ? g.host : null
   const songs = pool(s)
-  g.note = !rota(g).length ? "The host runs the music, so at least one more person has to join."
+  g.note = s.source === "own" && g.order.length < 2 ? "Someone else has to play the song when it's your turn, so at least one more person has to join."
     : songs.length < g.order.length + 5 ? "Too few songs. Turn on more genres or decades, or add songs of your own." : ""
-  if (g.note) { g.phase = "lobby"; g.dj = null; return }
+  if (g.note) { g.phase = "lobby"; return }
   Object.assign(g, { gen: g.gen + 1, deck: shuffle(songs), round: 0, winners: [], turn: null })
   for (const t of g.order) {
     Object.assign(g.players[t], { cards: [], tickets: 0 })
-    if (t !== g.dj) deal(g, g.players[t])
+    deal(g, g.players[t])
   }
   nextTurn(g)
 }
+// Cards won this turn are "open": still at risk until the player locks them in.
+// A wrong card loses them all; ending the turn any other way keeps them.
+function settle(g) {
+  const p = g.players[g.turn]
+  if (!p) return
+  if (g.phase === "reveal" && g.result && !g.result.ok) p.cards = p.cards.filter(c => !c.open)
+  p.cards.forEach(c => { delete c.open })
+}
 function nextTurn(g) {
+  settle(g)
   const r = rota(g)
   if (!r.length) return toLobby(g)
   g.turn = r[(r.indexOf(g.turn) + 1) % r.length]
@@ -86,6 +100,7 @@ function nextTurn(g) {
 function newSong(g) {
   clear(g)
   if (!g.deck.length) {
+    settle(g)
     const score = p => p.cards.length * 100 + p.tickets, all = rota(g).map(t => g.players[t]), best = Math.max(...all.map(score))
     return over(g, all.filter(p => score(p) === best).map(p => p.id), "The song list ran out.")
   }
@@ -119,7 +134,7 @@ function supply(g, gen, title, found) {
 function lockIn(g, now) {
   const r = rota(g), i = r.indexOf(g.turn)
   // Whoever sits next after the player gets the first chance to steal.
-  g.queue = r.slice(i + 1).concat(r.slice(0, i)).filter(t => g.players[t].tickets > 0)
+  g.queue = r.slice(i + 1).concat(r.slice(0, i)).filter(t => g.players[t].tickets > 0 && t !== runner(g))
   g.phase = "steal"
   g.askedAt = now
   ask(g)
@@ -139,13 +154,16 @@ function reveal(g) {
   g.phase = "reveal"
   if (!win) return
   const p = g.players[win], at = ok ? g.slot : p.cards.filter(c => c.year <= y).length
-  p.cards.splice(at, 0, g.song)
+  p.cards.splice(at, 0, ok ? Object.assign({ open: true }, g.song) : g.song)
   g.result.winner = p.id
   g.result.at = at
-  if (p.cards.length >= g.settings.target) over(g, [p.id], "")
+  if (p.cards.length >= g.settings.target) {
+    settle(g)
+    over(g, [p.id], "")
+  }
 }
 function over(g, winners, note) { g.phase = "over"; g.winners = winners; g.note = note }
-function toLobby(g) { clear(g); Object.assign(g, { gen: g.gen + 1, phase: "lobby", note: "", dj: null, turn: null, deck: [] }) }
+function toLobby(g) { clear(g); Object.assign(g, { gen: g.gen + 1, phase: "lobby", note: "", turn: null, deck: [] }) }
 
 function remove(g, tok) {
   const r = rota(g), playing = g.phase !== "lobby" && g.phase !== "over", moved = tok === g.turn
@@ -155,7 +173,7 @@ function remove(g, tok) {
   g.queue = g.queue.filter(t => t !== tok)
   g.steals = g.steals.filter(s => s.tok !== tok)
   if (g.host === tok) g.host = g.order[0] || null
-  if (!g.order.length || (playing && tok === g.dj)) return toLobby(g)
+  if (!g.order.length || (playing && g.settings.source === "own" && g.order.length < 2)) return toLobby(g)
   if (playing && moved) nextTurn(g)
   else ask(g)
 }
@@ -164,7 +182,7 @@ function act(g, tok, d, now, online) {
   const p = g.players[tok], host = tok === g.host, mine = tok === g.turn
   const slot = Number.isInteger(d.slot) ? d.slot : null, before = JSON.stringify(g)
   p.seen = now
-  const timed = ["pick", "place", "steal", "pass", "claim", "next", "skip", "hint", "skipturn", "category"]
+  const timed = ["pick", "place", "steal", "pass", "claim", "next", "more", "skip", "hint", "skipturn", "category"]
   if (timed.includes(d.do) && d.round !== g.round) return false     // a tap meant for an earlier song
   switch (d.do) {
     case "pick": case "place":
@@ -201,6 +219,9 @@ function act(g, tok, d, now, online) {
       break
     case "category":
       if (g.phase === "place" && mine && p.tickets > 0 && !g.cat && categories(g).includes(d.cat)) { p.tickets--; g.cat = d.cat; newSong(g) }
+      break
+    case "more":
+      if (g.phase === "reveal" && g.result.ok && (mine || host)) { g.cat = null; newSong(g) }
       break
     case "next": if (g.phase === "reveal" && (mine || host)) nextTurn(g); break
     case "takeover": if (away(g, g.host, now, online)) g.host = tok; break
@@ -246,7 +267,7 @@ function view(g, tok, now, online) {
     url: live && src === "auto" ? g.audio : null, remote: live && src === "spotify",
     players: g.order.map(t => {
       const p = g.players[t]
-      return { id: p.id, name: p.name, color: p.color, cards: p.cards, tickets: p.tickets, on: !away(g, t, now, online), host: t === g.host, dj: t === g.dj }
+      return { id: p.id, name: p.name, color: p.color, cards: p.cards, tickets: p.tickets, on: !away(g, t, now, online), host: t === g.host }
     }),
   }
   if (tok === g.turn && g.phase === "place" && !g.cat) out.cats = categories(g)
@@ -255,8 +276,9 @@ function view(g, tok, now, online) {
   if (tok === g.host) {
     out.isHost = true
     out.settings = Object.assign({ ownCount: parse(g.settings.own).length, poolCount: pool(g.settings).length, allGenres: Object.keys(GENRES), allDecades: Object.keys(DECADES) }, g.settings)
-    if (live && src !== "auto") out.cue = { title: g.song.title, artist: g.song.artist }
   }
+  if (live && tok === (src === "own" ? runner(g) : src === "spotify" ? g.host : null)) out.cue = { title: g.song.title, artist: g.song.artist }
+  if (live) out.runner = id(runner(g))
   return out
 }
 
