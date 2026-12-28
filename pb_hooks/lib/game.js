@@ -13,11 +13,12 @@ function parse(text) {
   const out = [], year = /^(1[89]|20)\d\d$/
   for (const line of text.split("\n")) {
     const p = line.trim().split(/\s*[|;]\s*|\s+[-\u2013]\s+/)
+    const set = p.length === 5 && /^\d+$/.test(p[4]) && !year.test(p[4]) ? +p.pop() : 0
     const genre = p.length >= 4 && !year.test(p[p.length - 1]) ? p.pop() : ""
     if (p.length < 3 || !year.test(p[p.length - 1])) continue
     let tags = genre.split(" ").filter(g => GENRES[g])
     if (!tags.length) tags = [ALIAS[letters(genre)] || Object.keys(GENRES).find(k => letters(GENRES[k]) === letters(genre)) || "own"]
-    out.push({ title: p.slice(0, -2).join(" - ").slice(0, 120), artist: p[p.length - 2].slice(0, 120), year: +p[p.length - 1], tags })
+    out.push({ title: p.slice(0, -2).join(" - ").slice(0, 120), artist: p[p.length - 2].slice(0, 120), year: +p[p.length - 1], tags, set })
   }
   return out
 }
@@ -48,10 +49,30 @@ function mix(songs, heard) {
   }
   return bottom.concat(old, top)
 }
+// The chosen set on top, with the host's own songs. Everything else waits below in case the set runs out.
+function build(g, songs) {
+  const n = g.settings.set
+  if (!n) return mix(songs, g.heard)
+  const inSet = x => x.set === n || !x.set
+  return mix(songs.filter(x => !inSet(x)), g.heard).map(x => Object.assign(x, { extra: true })).concat(mix(songs.filter(inSet), g.heard))
+}
+const SETS = 10
+function setPlayed(g) {
+  const n = g.settings.set
+  if (n && !g.sets.includes(n)) g.sets.push(n)
+}
+// Moves on to the first set nobody here has played; 0 is the mix of everything, once all sets are done.
+function suggest(g) {
+  g.settings.set = 0
+  for (let n = SETS; n > 0; n--) if (!g.sets.includes(n)) g.settings.set = n
+}
+const tidy = x => { delete x.old; delete x.extra; return x }
 // What has been played: names of songs, oldest first. Phones remember it too and bring it along to new rooms.
 const MAX_HEARD = 900, key = x => x.title + "|" + x.artist
 function hear(g, x) { g.heard = g.heard.filter(k => k !== key(x)).concat(key(x)).slice(-MAX_HEARD) }
-function recall(g, list) {
+function recall(g, list, sets) {
+  if (Array.isArray(sets)) for (let n = 1; n <= SETS; n++) if (sets.includes(n) && !g.sets.includes(n)) g.sets.push(n)
+  if (g.phase === "lobby" && !g.chosen && g.sets.includes(g.settings.set)) suggest(g)
   if (!Array.isArray(list)) return
   const known = {}, have = {}
   parse(SONGS).forEach(x => { known[key(x)] = true })
@@ -62,8 +83,8 @@ function recall(g, list) {
 function create(code) {
   return clear({
     code, v: 0, gen: 0, round: 0, phase: "lobby", note: "", players: {}, order: [], host: null, turn: null,
-    settings: { target: 10, source: "auto", genres: Object.keys(GENRES), decades: Object.keys(DECADES), own: "", block: "" },
-    deck: [], winners: [], cat: null, final: null, heard: [],
+    settings: { target: 10, source: "auto", set: 1, genres: Object.keys(GENRES), decades: Object.keys(DECADES), own: "", block: "" },
+    deck: [], winners: [], cat: null, final: null, heard: [], sets: [], chosen: false, extra: false,
   })
 }
 function clear(g) {
@@ -85,7 +106,7 @@ function join(g, tok, id, name, now) {
   if (g.phase !== "lobby" && g.phase !== "over") deal(g, g.players[tok])
   g.v++
 }
-function deal(g, p) { p.cards = g.deck.length ? [g.deck.pop()] : []; p.cards.forEach(c => { delete c.old; hear(g, c) }); p.tickets = 2 }
+function deal(g, p) { p.cards = g.deck.length ? [g.deck.pop()] : []; p.cards.forEach(c => { hear(g, tidy(c)) }); p.tickets = 2 }
 
 // Every song the host's settings let in. The host's own songs always count.
 function pool(s) {
@@ -95,7 +116,12 @@ function pool(s) {
     .filter(x => { const k = bare(x.title) + "|" + bare(x.artist); return seen[k] ? false : (seen[k] = true) })
 }
 // What the current player can still choose from.
-const categories = g => g.settings.genres.concat(g.settings.decades).filter(k => g.deck.some(x => fitsCat(x, k)))
+const categories = g => {
+  const from = current(g)
+  return g.settings.genres.concat(g.settings.decades).filter(k => from.some(x => fitsCat(x, k)))
+}
+// Only songs from the set being played, so that a category never brings in a song from another set.
+const current = g => { const own = g.deck.filter(x => !x.extra); return own.length ? own : g.deck }
 
 function start(g) {
   const s = g.settings
@@ -103,7 +129,7 @@ function start(g) {
   g.note = s.source === "own" && g.order.length < 2 ? "Someone else has to play the song when it's your turn, so at least one more person has to join."
     : songs.length < g.order.length + 5 ? "Too few songs. Turn on more genres or decades, or add songs of your own." : ""
   if (g.note) { g.phase = "lobby"; return }
-  Object.assign(g, { gen: g.gen + 1, deck: mix(songs, g.heard), round: 0, winners: [], turn: null, final: null })
+  Object.assign(g, { gen: g.gen + 1, deck: build(g, songs), extra: false, round: 0, winners: [], turn: null, final: null })
   for (const t of g.order) {
     Object.assign(g.players[t], { cards: [], tickets: 0 })
     deal(g, g.players[t])
@@ -149,9 +175,9 @@ function newSong(g) {
   g.note = ""
   if (g.cat) {
     // The player paid for a category, so bring one of its songs to the top.
-    let i = g.deck.length - 1
-    while (i >= 0 && !(fitsCat(g.deck[i], g.cat) && !g.deck[i].old)) i--
-    if (i < 0) { i = g.deck.length - 1; while (i >= 0 && !fitsCat(g.deck[i], g.cat)) i-- }
+    const from = current(g), last = f => { for (let n = g.deck.length - 1; n >= 0; n--) if (from.includes(g.deck[n]) && fitsCat(g.deck[n], g.cat) && f(g.deck[n])) return n; return -1 }
+    let i = last(x => !x.old)
+    if (i < 0) i = last(() => true)
     if (i >= 0) g.deck.push(g.deck.splice(i, 1)[0])
     else {
       g.cat = null
@@ -162,7 +188,15 @@ function newSong(g) {
   if (g.settings.source === "auto") g.phase = "loading"   // the route looks up a clip, then calls supply()
   else begin(g, null)
 }
-function begin(g, audio) { g.song = g.deck.pop(); delete g.song.old; hear(g, g.song); g.audio = audio; g.round++; g.phase = "place" }
+function begin(g, audio) { 
+  g.song = g.deck.pop()
+  if (g.song.extra && !g.extra) { g.extra = true; g.note = "That was the whole set, so songs from other sets come now." }
+  hear(g, tidy(g.song))
+  g.audio = audio
+  g.round++
+  g.phase = "place"
+  if (g.round === 10) setPlayed(g)      // a game that stops early doesn't use up a set
+}
 
 // Result of a clip lookup for the top song: an address, null (no clip exists) or undefined (lookup failed).
 function supply(g, gen, title, found) {
@@ -201,7 +235,14 @@ function reveal(g) {
   g.result.winner = p.id
   g.result.at = at
 }
-function over(g, winners, note) { g.phase = "over"; g.winners = winners; g.note = note }
+function over(g, winners, note) {
+  g.phase = "over"
+  g.winners = winners
+  g.note = note
+  setPlayed(g)
+  if (g.sets.includes(g.settings.set)) suggest(g)
+  g.chosen = false
+}
 function toLobby(g) { clear(g); Object.assign(g, { gen: g.gen + 1, phase: "lobby", note: "", turn: null, deck: [], final: null }) }
 
 function remove(g, tok) {
@@ -276,6 +317,8 @@ function hostAct(g, tok, d) {
     for (const k in allowed) if (allowed[k].includes(d[k])) s[k] = d[k]
     if (Array.isArray(d.genres)) s.genres = Object.keys(GENRES).filter(k => d.genres.includes(k))
     if (Array.isArray(d.decades)) s.decades = Object.keys(DECADES).filter(k => d.decades.includes(k))
+    if (Number.isInteger(d.set) && d.set >= 0 && d.set <= SETS) { s.set = d.set; g.chosen = true }
+    if (d.forget === true) { g.sets = []; g.chosen = false; suggest(g) }
     for (const k of ["own", "block"]) if (typeof d[k] === "string") s[k] = d[k].slice(0, 40000)
     g.note = ""
   } else if (d.do === "start" && idle) start(g)
@@ -297,7 +340,7 @@ function view(g, tok, now, online) {
   const id = t => (g.players[t] ? g.players[t].id : null), src = g.settings.source
   const live = ["place", "steal", "reveal"].includes(g.phase), shown = g.phase === "reveal" || g.phase === "over"
   const out = {
-    v: g.v, gen: g.gen, code: g.code, phase: g.phase, round: g.round, note: g.note, target: g.settings.target, source: src,
+    v: g.v, gen: g.gen, code: g.code, phase: g.phase, round: g.round, note: g.note, target: g.settings.target, source: src, set: g.settings.set, sets: g.sets,
     me: me.id, turn: id(g.turn), asking: g.phase === "steal" ? id(g.queue[0]) : null, slot: g.slot,
     steals: g.steals.map(s => ({ id: id(s.tok), slot: s.slot, ok: s.ok })), cat: g.cat, names: NAMES, claimed: g.claimed,
     result: g.result, final: g.final && { by: g.final.by, left: g.final.left.length }, winners: g.winners, song: shown ? g.song : null,
@@ -312,7 +355,7 @@ function view(g, tok, now, online) {
   if (tok === g.turn && g.phase === "steal") out.canSkip = now - g.askedAt >= STEAL_MS
   if (tok === g.host) {
     out.isHost = true
-    out.settings = Object.assign({ ownCount: parse(g.settings.own).length, poolCount: pool(g.settings).length, allGenres: Object.keys(GENRES), allDecades: Object.keys(DECADES) }, g.settings)
+    out.settings = Object.assign({ ownCount: parse(g.settings.own).length, poolCount: pool(g.settings).filter(x => !g.settings.set || !x.set || x.set === g.settings.set).length, allGenres: Object.keys(GENRES), allDecades: Object.keys(DECADES) }, g.settings)
   }
   if (live && tok === (src === "own" ? runner(g) : src === "spotify" ? g.host : null)) out.cue = { title: g.song.title, artist: g.song.artist }
   if (live) out.runner = id(runner(g))

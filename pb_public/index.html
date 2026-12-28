@@ -44,6 +44,7 @@ button:disabled{opacity:.45}
 .stop.try{background:#1769d2;color:#fff}
 .now{font-size:36px;overflow-wrap:anywhere}
 .langs{justify-content:flex-end;margin:0 0 10px}details+.langs{justify-content:flex-start;margin-top:16px}.langs button{min-height:44px;padding:6px 12px}
+.chips.sets{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr))}.sets button{padding:6px 4px;min-height:58px;font-size:20px;line-height:1.15}.sets button:last-child{grid-column:span 2;font-size:17px}.sets small{display:block;font-size:13px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{font-size:16px;font-weight:600}.chips [aria-pressed=true]{background:var(--ink);color:#fff}.chips [aria-pressed=false]{border-style:dashed;opacity:.75}
 .tabs{display:flex;gap:8px;overflow-x:auto;margin:16px -16px 0;padding:4px 16px}
 .tabs button{flex:none;display:flex;gap:10px;align-items:center;text-align:left;font-size:14px;font-weight:500;line-height:1.3;background:transparent}
@@ -54,6 +55,18 @@ button:disabled{opacity:.45}
 .small{font-size:15px}.warn{background:var(--no);color:#fff;border-radius:12px;padding:10px 14px}
 #net{position:fixed;top:0;left:0;right:0;background:var(--no);color:#fff;text-align:center;padding:8px;z-index:9}
 .spread{justify-content:space-between}
+/* Contrast: everything you read or tap sits on white or navy, with a navy edge against the yellow. */
+.panel,.stop,.tune{border:2px solid var(--ink)}
+.gap,.link,.tabs button,.chips [aria-pressed=false]{background:var(--card)}
+.link{border:2px solid var(--ink);text-decoration:none;padding:8px 14px}
+.chips [aria-pressed=false]{border-style:solid;opacity:1}
+.off{opacity:.65}
+.tabs button[aria-pressed=true]{background:var(--ink);color:#fff;box-shadow:none}.tabs button[aria-pressed=true] .dot{border-color:#fff}
+.tabs em{display:inline-block;font-style:normal;font-weight:700;margin-top:4px;padding:1px 8px;border-radius:8px;background:var(--bg);color:var(--ink);border:1px solid var(--ink)}
+.dock{background:var(--card);border-top:3px solid var(--ink)}
+.dock.wait{background:var(--ink);color:#fff;font-size:18px}.dock.wait button{color:var(--ink)}
+.go:disabled{opacity:1;background:var(--card);color:var(--ink);border:2px dashed var(--ink)}
+button:disabled:not(.go){opacity:.65}
 </style></head><body>
 <div id="net" hidden>Lost contact with the game. Trying again…</div>
 <main id="app"><h1>Tracklines</h1><p>Connecting…</p></main>
@@ -129,6 +142,7 @@ let heard=[],heardNow='',thisGame=new Set();try{heard=JSON.parse(store.get('tl-h
 function remember(s){
   const g=s.code+'/'+s.gen;if(g!==heardNow){heardNow=g;thisGame=new Set()}
   const fresh=[...s.players.flatMap(p=>p.cards),...(s.song?[s.song]:[])].map(x=>x.title+'|'+x.artist).filter(k=>!thisGame.has(k)&&thisGame.add(k));
+  if(s.sets)store.set('tl-sets',JSON.stringify(s.sets));   // the room already knows every player's sets
   if(fresh.length){const f=new Set(fresh);heard=heard.filter(k=>!f.has(k)).concat([...f]).slice(-900);store.set('tl-heard',JSON.stringify(heard))}
 }
 function take(s,force){
@@ -178,7 +192,7 @@ const SV={pop:'Pop',rock:'Rock',hiphop:'Hiphop',rnb:'R&B och soul',dance:'Dance'
 'No playable songs left in that category, so the ticket was returned.':'Det finns inga spelbara låtar kvar i den kategorin, så biljetten lämnades tillbaka.',
 "Can't reach the song clips right now. The host can try again, or end the game and pick another music setting.":'Det går inte att hämta låtarna just nu. Värden kan försöka igen, eller avsluta spelet och välja en annan musikinställning.',
 'Type a name first.':'Skriv ett namn först.','Too many rooms are open. Try again later.':'För många rum är öppna. Försök igen senare.',
-'No room has that code. Check it with the host.':'Inget rum har den koden. Kolla med värden.','That room is full.':'Rummet är fullt.'};
+'No room has that code. Check it with the host.':'Inget rum har den koden. Kolla med värden.','That was the whole set, so songs from other sets come now.':'Det var hela setet, så nu kommer låtar från andra set.','That room is full.':'Rummet är fullt.'};
 const fromServer=t=>lang==='sv'&&SV[t]||t,cat=k=>X(S.names[k],SV[k]);
 const langs=()=>`<div class="chips langs" role="group" aria-label="Language / Språk"><button data-lang="en" aria-pressed="${lang==='en'}">English</button><button data-lang="sv" aria-pressed="${lang==='sv'}">Svenska</button></div>`;
 const setLang=l=>{lang=l;document.documentElement.lang=l;net.textContent=X('Lost contact with the game. Trying again…','Tappade kontakten med spelet. Försöker igen…')};
@@ -194,6 +208,8 @@ const invite=()=>`<div class="panel"><b>${X('Room code','Rumskod')}</b><div clas
 const note=()=>S.note?`<p class="warn">${esc(fromServer(S.note))}</p>`:'';
 const takeover=()=>S.players.some(p=>p.host&&!p.on)&&!S.isHost?`<p><button data-act="takeover">${X('Host is away: take over as host','Värden är borta: ta över som värd')}</button></p>`:'';
 const chip=(set,k,s)=>`<button data-toggle="${set}" data-key="${k}" aria-pressed="${s[set].includes(k)}">${esc(cat(k))}</button>`;
+const setName=n=>n?`Set ${n}`:X('Mix of all sets','Blandning av alla set');
+const setPicker=()=>`<h2>${X('Song set','Låtset')}</h2><div class="panel"><p style="margin-top:0">${S.isHost?X('No song is in two sets. Pick one you have not played.','Ingen låt finns i två set. Välj ett som ni inte har spelat.'):`<b>${setName(S.set)}</b>`}</p>${S.isHost?`<div class="chips sets">${[1,2,3,4,5,6,7,8,9,10,0].map(n=>`<button data-setno="${n}" aria-pressed="${S.set===n}">${n||X('Mix','Blandat')}${S.sets.includes(n)?`<small>${X('played','spelat')}</small>`:''}</button>`).join('')}</div>${S.sets.length?`<button class="link" data-act="forget">${X('Forget which sets we have played','Glöm vilka set vi har spelat')}</button>`:''}`:''}</div>`;
 function options(){
   const s=S.settings,opt=(v,t,c)=>`<option value="${v}" ${v==c?'selected':''}>${t}</option>`;
   const help={own:X('The host sees each song and opens it in Spotify. On the host\'s own turn, the next player does it. Whoever plays the song can\'t steal it.','Värden ser varje låt och öppnar den i Spotify. När det är värdens egen tur gör nästa spelare det. Den som spelar låten kan inte stjäla den.'),
@@ -205,14 +221,14 @@ function options(){
   <div class="row spread"><label for="target">${X('Cards that start the final round','Kort som startar slutrundan')}</label><select id="target" data-set="target">${[5,8,10,15].map(n=>opt(n,n,s.target)).join('')}</select></div>
   <p><b>${X('Genres in the game','Genrer i spelet')}</b></p><div class="chips">${s.allGenres.map(k=>chip('genres',k,s)).join('')}</div>
   <p><b>${X('Decades in the game','Årtionden i spelet')}</b></p><div class="chips">${s.allDecades.map(k=>chip('decades',k,s)).join('')}</div>
-  <p><b>${s.poolCount} ${X('songs in play','låtar i spelet')}</b></p>
+  <p><b>${s.poolCount} ${X('songs with these settings','låtar med de här inställningarna')}</b></p>
   <p><label for="block">${X('Artists to leave out, one per line','Artister att hoppa över, en per rad')}</label><textarea id="block" rows="2">${esc(s.block)}</textarea></p>
   <p><label for="own">${X('Your own songs, one per line: Title | Artist | Year | Genre (the genre is optional)','Egna låtar, en per rad: Titel | Artist | År | Genre (genren är valfri)')}</label><textarea id="own" rows="4">${esc(s.own)}</textarea></p>
   <div class="row"><button data-act="saveOwn">${X('Save both lists','Spara båda listorna')}</button><span class="small">${s.ownCount} ${X('own songs saved','egna låtar sparade')}</span></div></div>`;
 }
 const lobby=()=>`${langs()}<h1>Tracklines</h1>${note()}${takeover()}${invite()}<h2>${X('Players, in turn order','Spelare, i turordning')}</h2><div class="panel">${S.players.map(p=>who(p,S.isHost&&p.id!==S.me?`<button data-kick="${p.id}">${X('Remove','Ta bort')}</button>`:'')).join('')}</div>
-${S.isHost?options():''}<button class="link" data-act="leave">${X('Leave the game','Lämna spelet')}</button>
-<div class="dock"><div>${S.isHost?`<button class="go" data-act="start">${X('Start the game','Starta spelet')}</button>`:`<b>${X('Waiting for the host to start','Väntar på att värden startar')}</b>`}</div></div>`;
+${setPicker()}${S.isHost?options():''}<button class="link" data-act="leave">${X('Leave the game','Lämna spelet')}</button>
+<div class="dock ${S.isHost?'':'wait'}"><div>${S.isHost?`<button class="go" data-act="start">${X('Start the game','Starta spelet')}</button>`:`<b>${X('Waiting for the host to start','Väntar på att värden startar')}</b>`}</div></div>`;
 function tune(){
   if(S.phase==='loading')return `<div class="tune"><div class="txt"><b>${X('Finding a song…','Letar efter en låt…')}</b>${S.isHost&&S.note?`<button class="btn" data-act="retry">${X('Try again','Försök igen')}</button>`:''}</div></div>`;
   const s=S.song,c=S.remote?null:S.cue;
@@ -275,13 +291,13 @@ function game(){
     :X(`<b>${cards(n)} at risk.</b> A wrong answer loses ${one?'it':'them'}, unless ${mine?'you lock':nm+' locks'} ${one?'it':'them'} in first.`,`<b>${cards(n)} kan förloras.</b> Ett fel svar tar ${one?'det':'dem'}, om ${mine?'du':nm} inte låser in ${one?'det':'dem'} först.`)+start}</div>`;
   const lead=Math.max(...S.players.filter(p=>p.id!==S.turn).map(p=>p.cards.length)),finalNote=!S.final||over?'':`<div class="panel final"><b>${X(`${mine?'Your':of(nm)} last turn.`,`${mine?'Din':of(nm)} sista tur.`)}</b> ${X(`${cards(lead)} is the score to beat.`,`${cards(lead)} är resultatet att slå.`)} ${S.final.left?X(`${S.final.left} more to play after this.`,`${S.final.left} till ska spela efter det här.`):X('This is the last one.','Det här är den sista.')}</div>`;
   const cats=S.cat?`<div class="panel"><b>${X('Category','Kategori')}: ${esc(cat(S.cat))}</b></div>`:canPlace()&&me.tickets&&S.cats?.length?(picking?`<div class="panel"><b>${X('Use a ticket for a new song from:','Använd en biljett för en ny låt från:')}</b><div class="chips" style="margin-top:10px">${S.cats.map(k=>`<button data-cat="${k}">${esc(cat(k))}</button>`).join('')}</div><button class="link" data-act="cats">${X('Never mind','Avbryt')}</button></div>`:`<button data-act="cats" style="width:100%;margin-bottom:6px">${X('Use a ticket to pick the category','Använd en biljett för att välja kategori')}</button>`):'';
-  return `<h1 class="now">${status()}</h1><div class="row spread small"><span>${S.final?X('Final round','Slutrunda'):X(`Song ${S.round}, final round at ${S.target}`,`Låt ${S.round}, slutrunda vid ${S.target}`)}</span><b>${X('You have','Du har')} ${tickets(me.tickets)}</b></div>
-  ${note()}${takeover()}${finalNote}${over&&!S.song?'':tune()}${claim}${riskNote}${cats}
-  <div class="tabs" role="group" aria-label="${X('Whose line to look at','Vems tidslinje som visas')}">${seats.map(p=>`<button data-view="${p.id}" class="${p.on?'':'off'}" aria-pressed="${p.id===viewing}" style="--c:${p.color}"><i class="dot"></i><span><b>${p.id===S.me?X('You','Du'):esc(p.name)}</b>${cards(p.cards.length)}, ${tickets(p.tickets)}${p.id===S.turn&&!over?'<br>'+X('Playing now','Spelar nu'):''}</span></button>`).join('')}</div>
+  return `<h1 class="now">${status()}</h1><div class="row spread small"><span>${S.final?X('Final round','Slutrunda'):`${S.set?`Set ${S.set}, `:''}${X(`song ${S.round}, final round at ${S.target}`,`låt ${S.round}, slutrunda vid ${S.target}`)}`}</span><b>${X('You have','Du har')} ${tickets(me.tickets)}</b></div>
+  ${note()}${takeover()}${over?`<div class="panel"><b>${X('Next game','Nästa spel')}: ${setName(S.set)}</b></div>`:''}${finalNote}${over&&!S.song?'':tune()}${claim}${riskNote}${cats}
+  <div class="tabs" role="group" aria-label="${X('Whose line to look at','Vems tidslinje som visas')}">${seats.map(p=>`<button data-view="${p.id}" class="${p.on?'':'off'}" aria-pressed="${p.id===viewing}" style="--c:${p.color}"><i class="dot"></i><span><b>${p.id===S.me?X('You','Du'):esc(p.name)}</b>${cards(p.cards.length)}, ${tickets(p.tickets)}${p.id===S.turn&&!over?`<br><em>${X('Playing now','Spelar nu')}</em>`:''}</span></button>`).join('')}</div>
   <h2>${v.id===S.me?X('Your line','Din tidslinje'):of(esc(v.name))+X(' line',' tidslinje')}</h2>${board(v)}
   <div class="row" style="margin-top:22px">${S.isHost&&!over?`${ph==='place'?`<button data-act="skip">${X('Different song','Annan låt')}</button><button data-act="skipturn">${X('Skip this turn','Hoppa över turen')}</button>`:''}<button data-act="lobby">${X('End game','Avsluta spelet')}</button>`:''}<button class="link" data-act="leave">${X('Leave','Lämna')}</button></div>
   <details class="small"><summary>${X('Invite someone','Bjud in någon')}</summary>${invite()}</details>${langs()}
-  <div class="dock"><div>${dock}</div></div>`;
+  <div class="dock ${/class="go"/.test(dock)?'':'wait'}"><div>${dock}</div></div>`;
 }
 // Spotify login and playback happen in the host's browser. The game server never sees the account.
 let sp=null,spNote='',spTimer=0;try{sp=JSON.parse(store.get('tl-sp'))}catch{}
@@ -350,6 +366,7 @@ let sure='';
 app.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b||b.closest('form'))return;
   if(b.dataset.gap){pick=+b.dataset.gap;render();if(canPlace())sendPick();return}
+  if(b.dataset.setno)return send({do:'set',set:+b.dataset.setno});
   if(b.dataset.lang){store.set('tl-lang',b.dataset.lang);setLang(b.dataset.lang);return render()}
   if(b.dataset.view){viewing=b.dataset.view;return render()}
   if(b.dataset.toggle){const k=b.dataset.toggle,on=S.settings[k];return send({do:'set',...lists(),[k]:on.includes(b.dataset.key)?on.filter(x=>x!==b.dataset.key):[...on,b.dataset.key]})}
@@ -363,6 +380,7 @@ app.addEventListener('click',async e=>{
   }
   if((a==='leave'||a==='lobby'&&S.phase!=='over')&&sure!==a){sure=a;b.textContent=X('Tap again to confirm','Tryck igen för att bekräfta');setTimeout(()=>{if(sure===a){sure='';render()}},3000);return}
   sure='';
+  if(a==='forget')return send({do:'set',forget:true});
   if(a==='cats'){picking=!picking;return render()}
   if(a==='lock'||a==='steal')return pick!==null&&send({do:a==='lock'?'place':'steal',slot:pick,round:S.round});
   if(a==='pass')return send({do:a,id:S.asking,round:S.round});
@@ -384,7 +402,7 @@ app.addEventListener('change',e=>{
 app.addEventListener('submit',async e=>{
   e.preventDefault();
   const n=document.getElementById('name').value,c=document.getElementById('code').value.toUpperCase().trim();store.set('tl-name',n);invited=c;
-  send({do:e.submitter?.value==='new'?'new':'join',name:n,code:c,heard});
+  send({do:e.submitter?.value==='new'?'new':'join',name:n,code:c,heard,sets:(()=>{try{return JSON.parse(store.get('tl-sets'))||[]}catch{return[]}})()});
 });
 addEventListener('load',()=>{if(S)drawQR()});
 if(token){connect();refresh()}else take({me:null});

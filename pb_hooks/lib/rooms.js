@@ -77,7 +77,7 @@ function enter(d) {
       if (g.order.length >= GAME.MAX_PLAYERS) { out = { error: "That room is full." }; return }
     }
     const tok = g.code + "." + $security.randomString(24)
-    GAME.recall(g, d.heard)
+    GAME.recall(g, d.heard, d.sets)
     GAME.join(g, tok, $security.randomString(8), name, Date.now())
     store(tx, rec, g)
     out = { token: tok, state: GAME.view(g, tok, Date.now(), online()) }
