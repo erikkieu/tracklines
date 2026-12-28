@@ -193,8 +193,8 @@ const SV={pop:'Pop',rock:'Rock',hiphop:'Hiphop',rnb:'R&B och soul',dance:'Dance'
 'No playable songs left in that category, so the ticket was returned.':'Det finns inga spelbara låtar kvar i den kategorin, så biljetten lämnades tillbaka.',
 "Can't reach the song clips right now. The host can try again, or end the game and pick another music setting.":'Det går inte att hämta låtarna just nu. Värden kan försöka igen, eller avsluta spelet och välja en annan musikinställning.',
 'Type a name first.':'Skriv ett namn först.','Too many rooms are open. Try again later.':'För många rum är öppna. Försök igen senare.',
-'No room has that code. Check it with the host.':'Inget rum har den koden. Kolla med värden.','That was the whole set, so songs from other sets come now.':'Det var hela setet, så nu kommer låtar från andra set.','That room is full.':'Rummet är fullt.'};
-const fromServer=t=>lang==='sv'&&SV[t]||t,cat=k=>X(S.names[k],SV[k]);
+'No room has that code. Check it with the host.':'Inget rum har den koden. Kolla med värden.','That room is full.':'Rummet är fullt.'};
+const fromServer=t=>lang!=='sv'?t:SV[t]||t.replace(/^Set (\d+) is finished. Now comes set (\d+).$/,'Set $1 är slut. Nu kommer set $2.'),cat=k=>X(S.names[k],SV[k]);
 const langs=()=>`<div class="chips langs" role="group" aria-label="Language / Språk"><button data-lang="en" aria-pressed="${lang==='en'}">English</button><button data-lang="sv" aria-pressed="${lang==='sv'}">Svenska</button></div>`;
 const setLang=l=>{lang=l;document.documentElement.lang=l;net.textContent=X('Lost contact with the game. Trying again…','Tappade kontakten med spelet. Försöker igen…')};
 setLang(lang);
@@ -210,7 +210,7 @@ const note=()=>S.note?`<p class="warn">${esc(fromServer(S.note))}</p>`:'';
 const takeover=()=>S.players.some(p=>p.host&&!p.on)&&!S.isHost?`<p><button data-act="takeover">${X('Host is away: take over as host','Värden är borta: ta över som värd')}</button></p>`:'';
 const chip=(set,k,s)=>`<button data-toggle="${set}" data-key="${k}" aria-pressed="${s[set].includes(k)}">${esc(cat(k))}</button>`;
 const setName=n=>n?`Set ${n}`:X('Mix of all sets','Blandning av alla set');
-const setPicker=()=>`<h2>${X('Song set','Låtset')}</h2><div class="panel"><p style="margin-top:0">${S.isHost?X('No song is in two sets. Pick one you have not played.','Ingen låt finns i två set. Välj ett som ni inte har spelat.'):`<b>${setName(S.set)}</b>`}</p>${S.isHost?`<div class="chips sets">${[1,2,3,4,5,6,7,8,9,10,0].map(n=>`<button data-setno="${n}" aria-pressed="${S.set===n}">${n||X('Mix','Blandat')}${S.sets.includes(n)?`<small>${X('played','spelat')}</small>`:''}</button>`).join('')}</div>${S.sets.length?`<button class="link" data-act="forget">${X('Forget which sets we have played','Glöm vilka set vi har spelat')}</button>`:''}`:''}</div>`;
+const setPicker=()=>`<h2>${X('Song set','Låtset')}</h2><div class="panel"><p style="margin-top:0">${S.isHost?X('No song is in two sets. If a set runs out, the next one you have not played follows.','Ingen låt finns i två set. Om ett set tar slut fortsätter spelet med nästa som ni inte har spelat.'):`<b>${setName(S.set)}</b>`}</p>${S.isHost?`<div class="chips sets">${[1,2,3,4,5,6,7,8,9,10,0].map(n=>`<button data-setno="${n}" aria-pressed="${S.set===n}">${n||X('Mix','Blandat')}${S.sets.includes(n)?`<small>${X('played','spelat')}</small>`:''}</button>`).join('')}</div>${S.sets.length?`<button class="link" data-act="forget">${X('Forget which sets we have played','Glöm vilka set vi har spelat')}</button>`:''}`:''}</div>`;
 function options(){
   const s=S.settings,opt=(v,t,c)=>`<option value="${v}" ${v==c?'selected':''}>${t}</option>`;
   const help={own:X('The host sees each song and opens it in Spotify. On the host\'s own turn, the next player does it. Whoever plays the song can\'t steal it.','Värden ser varje låt och öppnar den i Spotify. När det är värdens egen tur gör nästa spelare det. Den som spelar låten kan inte stjäla den.'),
