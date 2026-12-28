@@ -30,6 +30,15 @@ const shuffle = a => {
   return a
 }
 
+// Genres that should turn up less often, and how much of each stays in the normal mix. The rest goes to the
+// bottom of the deck, where it is still found when someone picks that category.
+const RARE = { kpop: 0.25 }
+function mix(songs) {
+  const rare = x => Object.keys(RARE).find(k => x.tags.includes(k)), top = [], bottom = []
+  for (const x of shuffle(songs)) (rare(x) && Math.random() >= RARE[rare(x)] ? bottom : top).push(x)
+  return bottom.concat(top)
+}
+
 function create(code) {
   return clear({
     code, v: 0, gen: 0, round: 0, phase: "lobby", note: "", players: {}, order: [], host: null, turn: null,
@@ -74,7 +83,7 @@ function start(g) {
   g.note = s.source === "own" && g.order.length < 2 ? "Someone else has to play the song when it's your turn, so at least one more person has to join."
     : songs.length < g.order.length + 5 ? "Too few songs. Turn on more genres or decades, or add songs of your own." : ""
   if (g.note) { g.phase = "lobby"; return }
-  Object.assign(g, { gen: g.gen + 1, deck: shuffle(songs), round: 0, winners: [], turn: null, final: null })
+  Object.assign(g, { gen: g.gen + 1, deck: mix(songs), round: 0, winners: [], turn: null, final: null })
   for (const t of g.order) {
     Object.assign(g.players[t], { cards: [], tickets: 0 })
     deal(g, g.players[t])
