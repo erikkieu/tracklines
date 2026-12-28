@@ -84,7 +84,7 @@ function create(code) {
   return clear({
     code, v: 0, gen: 0, round: 0, phase: "lobby", note: "", players: {}, order: [], host: null, turn: null,
     settings: { target: 10, source: "auto", set: 1, genres: Object.keys(GENRES), decades: Object.keys(DECADES), own: "", block: "" },
-    deck: [], winners: [], cat: null, final: null, heard: [], sets: [], chosen: false, extra: false,
+    deck: [], winners: [], cat: null, final: null, heard: [], sets: [], chosen: false, extra: false, last: null,
   })
 }
 function clear(g) {
@@ -129,7 +129,7 @@ function start(g) {
   g.note = s.source === "own" && g.order.length < 2 ? "Someone else has to play the song when it's your turn, so at least one more person has to join."
     : songs.length < g.order.length + 5 ? "Too few songs. Turn on more genres or decades, or add songs of your own." : ""
   if (g.note) { g.phase = "lobby"; return }
-  Object.assign(g, { gen: g.gen + 1, deck: build(g, songs), extra: false, round: 0, winners: [], turn: null, final: null })
+  Object.assign(g, { gen: g.gen + 1, deck: build(g, songs), extra: false, last: null, round: 0, winners: [], turn: null, final: null })
   for (const t of g.order) {
     Object.assign(g.players[t], { cards: [], tickets: 0 })
     deal(g, g.players[t])
@@ -167,6 +167,7 @@ function finish(g, note) {
   over(g, all.filter(p => score(p) === best).map(p => p.id), note)
 }
 function newSong(g) {
+  if (g.song && g.phase === "reveal") g.last = { title: g.song.title, artist: g.song.artist, year: g.song.year, tags: g.song.tags, set: g.song.set }
   clear(g)
   if (!g.deck.length) {
     settle(g)
@@ -321,6 +322,18 @@ function hostAct(g, tok, d) {
     if (d.forget === true) { g.sets = []; g.chosen = false; suggest(g) }
     for (const k of ["own", "block"]) if (typeof d[k] === "string") s[k] = d[k].slice(0, 40000)
     g.note = ""
+  } else if (d.do === "fix" && g.phase !== "lobby") {
+    // The host puts right what went wrong at the table. Cards only while a song is being placed, when no answer is open.
+    const t = g.order.find(t => g.players[t].id === d.id), p = g.players[t]
+    if (!p) return
+    if (d.tickets === 1 || d.tickets === -1) p.tickets = Math.max(0, Math.min(MAX_TICKETS, p.tickets + d.tickets))
+    else if (g.phase !== "place") return
+    else if (typeof d.card === "string" && p.cards.length > 1) p.cards = p.cards.filter(c => key(c) !== d.card)
+    else if (d.last === true && g.last) {
+      for (const o of g.order) if (o !== t && g.players[o].cards.length > 1) g.players[o].cards = g.players[o].cards.filter(c => key(c) !== key(g.last))
+      if (!p.cards.some(c => key(c) === key(g.last))) p.cards.splice(p.cards.filter(c => c.year <= g.last.year).length, 0, Object.assign({}, g.last))
+    }
+    if (!d.tickets) g.slot = null
   } else if (d.do === "start" && idle) start(g)
   else if (d.do === "skip" && g.phase === "place") newSong(g)
   else if (d.do === "retry" && g.phase === "loading") g.note = ""
@@ -355,6 +368,7 @@ function view(g, tok, now, online) {
   if (tok === g.turn && g.phase === "steal") out.canSkip = now - g.askedAt >= STEAL_MS
   if (tok === g.host) {
     out.isHost = true
+    out.last = g.last && { title: g.last.title, artist: g.last.artist, year: g.last.year }
     out.settings = Object.assign({ ownCount: parse(g.settings.own).length, poolCount: pool(g.settings).filter(x => !g.settings.set || !x.set || x.set === g.settings.set).length, allGenres: Object.keys(GENRES), allDecades: Object.keys(DECADES) }, g.settings)
   }
   if (live && tok === (src === "own" ? runner(g) : src === "spotify" ? g.host : null)) out.cue = { title: g.song.title, artist: g.song.artist }

@@ -55,6 +55,7 @@ button:disabled{opacity:.45}
 .small{font-size:15px}.warn{background:var(--no);color:#fff;border-radius:12px;padding:10px 14px}
 #net{position:fixed;top:0;left:0;right:0;background:var(--no);color:#fff;text-align:center;padding:8px;z-index:9}
 .spread{justify-content:space-between}
+.stop .x{margin-left:auto;flex:none;width:44px;padding:0;font-size:24px;line-height:1;color:var(--ink)}
 /* Contrast: everything you read or tap sits on white or navy, with a navy edge against the yellow. */
 .panel,.stop,.tune{border:2px solid var(--ink)}
 .gap,.link,.tabs button,.chips [aria-pressed=false]{background:var(--card)}
@@ -76,7 +77,7 @@ button:disabled:not(.go){opacity:.65}
 const app=document.getElementById('app'),net=document.getElementById('net');
 const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
 let invited=(new URLSearchParams(location.search).get('room')||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,5);
-let token=store.get('tl-token')||'',S=null,seen='',pick=null,picking=false,viewing=null,key='',err='',busy=Promise.resolve(),held=0,late=false,fails=0,speaker=false;
+let token=store.get('tl-token')||'',S=null,seen='',pick=null,picking=false,viewing=null,tools=false,key='',err='',busy=Promise.resolve(),held=0,late=false,fails=0,speaker=false;
 const audio=new Audio();audio.preload='auto';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const PLAY='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>',STOP='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
@@ -242,6 +243,17 @@ function tune(){
 }
 const stop=(y,html,k='')=>`<div class="stop ${k}"><strong>${y}</strong><span>${html}</span></div>`;
 const canPlace=()=>S.phase==='place'&&S.turn===S.me,canSteal=()=>S.phase==='steal'&&S.asking===S.me;
+// Host only: put things right on the board being looked at.
+function hostTools(p){
+  if(!S.isHost)return'';
+  const n=esc(p.id===S.me?X('yourself','dig själv'):p.name),place=S.phase==='place';
+  if(!tools)return `<button data-act="tools" style="width:100%;margin:0 0 12px">${X('Host: fix something for','Värd: rätta något för')} ${n}</button>`;
+  return `<div class="panel" style="margin-top:0"><b>${X('Fix something for','Rätta något för')} ${n}</b>
+  <div class="row spread" style="margin-top:10px"><span>${tickets(p.tickets)}</span><div class="row"><button data-fix="-1" aria-label="${X('Take a ticket away','Ta bort en biljett')}" ${p.tickets?'':'disabled'}>−1</button><button data-fix="1" aria-label="${X('Give a ticket','Ge en biljett')}" ${p.tickets<5?'':'disabled'}>+1</button></div></div>
+  ${place?`${S.last&&!p.cards.some(c=>c.title===S.last.title&&c.artist===S.last.artist)?`<button data-fix="last" style="width:100%;margin-top:10px">${X('Give the last song','Ge förra låten')}: ${esc(S.last.title)}</button>`:''}${p.cards.length>1?`<p class="small">${X('Use the crosses below to take a card away.','Använd kryssen nedanför för att ta bort ett kort.')}</p>`:''}`:`<p class="small">${X('Cards can be fixed when the next song has started.','Kort kan rättas när nästa låt har börjat.')}</p>`}
+  ${p.id!==S.me?`<button data-fix="kick" style="width:100%;margin-top:4px;border-color:var(--no);color:var(--no)">${X('Remove from the game','Ta bort ur spelet')}</button>`:''}
+  <button class="link" data-act="tools" style="margin-top:12px">${X('Done','Klar')}</button></div>`;
+}
 function board(p){
   const r=S.result,active=p.id===S.turn&&S.phase!=='lobby',open=active&&(canPlace()||canSteal()),marks={};
   const mark=(i,h)=>{marks[i]=(marks[i]||'')+h};
@@ -259,7 +271,7 @@ function board(p){
   for(let i=0;i<=p.cards.length;i++){
     const a=p.cards[i-1],b=p.cards[i];
     h+=marks[i]||(open?`<button class="gap" data-gap="${i}">${a&&b?(a.year===b.year?X(`In ${a.year}`,`Under ${a.year}`):X(`Between ${a.year} and ${b.year}`,`Mellan ${a.year} och ${b.year}`)):b?X(`Before ${b.year}`,`Före ${b.year}`):a?X(`After ${a.year}`,`Efter ${a.year}`):X('Place it here','Placera den här')}</button>`:'');
-    if(b)h+=stop(b.year,`<b>${esc(b.title)}</b><br>${esc(b.artist)}${b.open?`<br><i>${active&&r&&!r.ok?X('Lost','Förlorat'):X('Not locked in yet','Inte inlåst än')}</i>`:''}`,r&&r.winner===p.id&&r.at===i?'ok':b.open?(active&&r&&!r.ok?'gone':'open'):'');
+    if(b)h+=stop(b.year,`<b>${esc(b.title)}</b><br>${esc(b.artist)}${b.open?`<br><i>${active&&r&&!r.ok?X('Lost','Förlorat'):X('Not locked in yet','Inte inlåst än')}</i>`:''}`+(tools&&S.isHost&&S.phase==='place'&&p.cards.length>1?`</span><button class="x" data-card="${i}" aria-label="${X('Take away','Ta bort')} ${esc(b.title)}">×</button><span hidden>`:''),r&&r.winner===p.id&&r.at===i?'ok':b.open?(active&&r&&!r.ok?'gone':'open'):'');
   }
   return `<div class="line" style="--c:${p.color}">${h}</div>`;
 }
@@ -294,7 +306,7 @@ function game(){
   return `<h1 class="now">${status()}</h1><div class="row spread small"><span>${S.final?X('Final round','Slutrunda'):`${S.set?`Set ${S.set}, `:''}${X(`song ${S.round}, final round at ${S.target}`,`låt ${S.round}, slutrunda vid ${S.target}`)}`}</span><b>${X('You have','Du har')} ${tickets(me.tickets)}</b></div>
   ${note()}${takeover()}${over?`<div class="panel"><b>${X('Next game','Nästa spel')}: ${setName(S.set)}</b></div>`:''}${finalNote}${over&&!S.song?'':tune()}${claim}${riskNote}${cats}
   <div class="tabs" role="group" aria-label="${X('Whose line to look at','Vems tidslinje som visas')}">${seats.map(p=>`<button data-view="${p.id}" class="${p.on?'':'off'}" aria-pressed="${p.id===viewing}" style="--c:${p.color}"><i class="dot"></i><span><b>${p.id===S.me?X('You','Du'):esc(p.name)}</b>${cards(p.cards.length)}, ${tickets(p.tickets)}${p.id===S.turn&&!over?`<br><em>${X('Playing now','Spelar nu')}</em>`:''}</span></button>`).join('')}</div>
-  <h2>${v.id===S.me?X('Your line','Din tidslinje'):of(esc(v.name))+X(' line',' tidslinje')}</h2>${board(v)}
+  <h2>${v.id===S.me?X('Your line','Din tidslinje'):of(esc(v.name))+X(' line',' tidslinje')}</h2>${over?'':hostTools(v)}${board(v)}
   <div class="row" style="margin-top:22px">${S.isHost&&!over?`${ph==='place'?`<button data-act="skip">${X('Different song','Annan låt')}</button><button data-act="skipturn">${X('Skip this turn','Hoppa över turen')}</button>`:''}<button data-act="lobby">${X('End game','Avsluta spelet')}</button>`:''}<button class="link" data-act="leave">${X('Leave','Lämna')}</button></div>
   <details class="small"><summary>${X('Invite someone','Bjud in någon')}</summary>${invite()}</details>${langs()}
   <div class="dock ${/class="go"/.test(dock)?'':'wait'}"><div>${dock}</div></div>`;
@@ -366,6 +378,12 @@ let sure='';
 app.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b||b.closest('form'))return;
   if(b.dataset.gap){pick=+b.dataset.gap;render();if(canPlace())sendPick();return}
+  if(b.dataset.card){const c=byId(viewing).cards[+b.dataset.card];return c&&send({do:'fix',id:viewing,card:c.title+'|'+c.artist})}
+  if(b.dataset.fix==='kick'){
+    if(sure!=='kick'+viewing){sure='kick'+viewing;b.textContent=X('Tap again to remove','Tryck igen för att ta bort');setTimeout(()=>{if(sure.startsWith('kick')){sure='';render()}},3000);return}
+    sure='';tools=false;return send({do:'kick',id:viewing});
+  }
+  if(b.dataset.fix)return send({do:'fix',id:viewing,...(b.dataset.fix==='last'?{last:true}:{tickets:+b.dataset.fix})});
   if(b.dataset.setno)return send({do:'set',set:+b.dataset.setno});
   if(b.dataset.lang){store.set('tl-lang',b.dataset.lang);setLang(b.dataset.lang);return render()}
   if(b.dataset.view){viewing=b.dataset.view;return render()}
@@ -381,6 +399,7 @@ app.addEventListener('click',async e=>{
   if((a==='leave'||a==='lobby'&&S.phase!=='over')&&sure!==a){sure=a;b.textContent=X('Tap again to confirm','Tryck igen för att bekräfta');setTimeout(()=>{if(sure===a){sure='';render()}},3000);return}
   sure='';
   if(a==='forget')return send({do:'set',forget:true});
+  if(a==='tools'){tools=!tools;return render()}
   if(a==='cats'){picking=!picking;return render()}
   if(a==='lock'||a==='steal')return pick!==null&&send({do:a==='lock'?'place':'steal',slot:pick,round:S.round});
   if(a==='pass')return send({do:a,id:S.asking,round:S.round});
