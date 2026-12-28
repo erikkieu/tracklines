@@ -30,12 +30,17 @@ const shuffle = a => {
   return a
 }
 
-// Genres that should turn up less often, and how much of each stays in the normal mix. The rest goes to the
-// bottom of the deck, where it is still found when someone picks that category.
-const RARE = { kpop: 0.25 }
+// Genres that should turn up less often, as a share of the normal mix. The rest of their songs go to the
+// bottom of the deck, where they are still found when someone picks that category.
+const RARE = { kpop: 1 / 15 }
 function mix(songs) {
-  const rare = x => Object.keys(RARE).find(k => x.tags.includes(k)), top = [], bottom = []
-  for (const x of shuffle(songs)) (rare(x) && Math.random() >= RARE[rare(x)] ? bottom : top).push(x)
+  let top = shuffle(songs), bottom = []
+  for (const k in RARE) {
+    const rare = top.filter(x => x.tags.includes(k)), others = top.filter(x => !x.tags.includes(k))
+    const keep = Math.round(others.length * RARE[k] / (1 - RARE[k]))
+    bottom = bottom.concat(rare.slice(keep))
+    top = shuffle(others.concat(rare.slice(0, keep)))
+  }
   return bottom.concat(top)
 }
 
