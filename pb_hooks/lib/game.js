@@ -4,7 +4,7 @@ const SONGS = require(`${typeof __hooks === "undefined" ? ".." : __hooks}/lib/so
 const COLORS = ["#d62839", "#1769d2", "#0b8457", "#8b3fc7", "#c4570c", "#0a7f91", "#c02a83", "#59616e", "#6b4a1f", "#2f3e9e"]
 const MAX_TICKETS = 5, MAX_PLAYERS = 10, AWAY_MS = 5 * 60 * 1000, STEAL_MS = 15 * 1000
 
-const GENRES = { pop: "Pop", rock: "Rock", poprock: "Pop rock", psych: "Psychedelic rock", hiphop: "Hip hop", rnb: "R&B and soul", dance: "Dance", kpop: "K-pop", swedish: "Swedish", game: "Video game music", film: "Movie soundtracks" }
+const GENRES = { pop: "Pop", rock: "Rock", poprock: "Pop rock", psych: "Psychedelic rock", hiphop: "Hip hop", rnb: "R&B and soul", dance: "Dance", kpop: "K-pop", swedish: "Swedish", game: "Video game music", film: "Movie soundtracks", anime: "Anime" }
 const DECADES = { "60s": "60s and earlier", "70s": "70s", "80s": "80s", "90s": "90s", "00s": "2000s", "10s": "2010s", "20s": "2020s" }
 const ALIAS = { poprock: "poprock", psykedeliskrock: "psych", psychedelic: "psych", spelmusik: "game", videogame: "game", game: "game", filmmusik: "film", film: "film", movie: "film", soundtrack: "film", svenskt: "swedish", svensk: "swedish", rnb: "rnb", soul: "rnb", rap: "hiphop" }
 const NAMES = Object.assign({}, GENRES, DECADES), letters = s => s.toLowerCase().replace(/[^a-z]/g, "")
@@ -33,22 +33,20 @@ const shuffle = a => {
   return a
 }
 
-// Genres that should turn up less often, as a share of the normal mix. The rest of their songs go to the
-// bottom of the deck, where they are still found when someone picks that category.
-const RARE = { kpop: 1 / 15 }
+// Shuffles, and then takes turns between the categories, so that each one comes up equally often.
+function even(songs) {
+  const groups = {}
+  for (const x of shuffle(songs)) (groups[x.tags[0]] = groups[x.tags[0]] || []).push(x)
+  const out = []
+  while (out.length < songs.length) out.push(...shuffle(Object.keys(groups).filter(k => groups[k].length)).map(k => groups[k].pop()))
+  return out.reverse()      // songs are drawn from the end
+}
 function mix(songs, heard) {
   // Songs these players have already had come after all the new ones, longest ago first.
   const when = {}
   heard.forEach((k, i) => { when[k] = i })
   const old = songs.filter(x => key(x) in when).sort((a, b) => when[key(b)] - when[key(a)]).map(x => Object.assign({ old: true }, x))
-  let top = shuffle(songs.filter(x => !(key(x) in when))), bottom = []
-  for (const k in RARE) {
-    const rare = top.filter(x => x.tags.includes(k)), others = top.filter(x => !x.tags.includes(k))
-    const keep = Math.round(others.length * RARE[k] / (1 - RARE[k]))
-    bottom = bottom.concat(rare.slice(keep))
-    top = shuffle(others.concat(rare.slice(0, keep)))
-  }
-  return bottom.concat(old, top)
+  return old.concat(even(songs.filter(x => !(key(x) in when))))
 }
 // The chosen set on top, with the host's own songs. Below it wait the sets nobody here has played, then the rest,
 // so that a big group can go straight on into the next set. `part` says which set a song is dealt as.
@@ -58,7 +56,8 @@ function build(g, songs) {
   const order = [n]
   for (let i = 1; i < SETS; i++) { const m = (n - 1 + i) % SETS + 1; if (!g.sets.includes(m)) order.push(m) }
   for (let i = 1; i < SETS; i++) { const m = (n - 1 + i) % SETS + 1; if (g.sets.includes(m)) order.push(m) }
-  return [].concat(...order.map((m, i) => mix(songs.filter(x => x.set === m || (!i && !x.set)), g.heard).map(x => Object.assign(x, { part: m }))).reverse())
+  // At the very bottom: the reserve, songs that are in no set.
+  return mix(songs.filter(x => x.set > SETS), g.heard).concat(...order.map((m, i) => mix(songs.filter(x => x.set === m || (!i && !x.set)), g.heard).map(x => Object.assign(x, { part: m }))).reverse())
 }
 const SETS = 10
 function setPlayed(g, n) { if (n && !g.sets.includes(n)) g.sets.push(n) }
@@ -120,7 +119,7 @@ function pool(s) {
 const categories = g => {
   if (!g.deck.length) return []
   const from = current(g)
-  return g.settings.genres.concat(g.settings.decades).filter(k => from.some(x => fitsCat(x, k)))
+  return g.settings.genres.filter(k => from.some(x => fitsCat(x, k)))
 }
 // Only songs from the set being played, so that a category never brings in a song from another set.
 const current = g => { const top = g.deck[g.deck.length - 1]; return g.deck.filter(x => x.part === top.part) }
@@ -194,7 +193,7 @@ function newSong(g) {
 function begin(g, audio) { 
   g.song = g.deck.pop()
   const part = g.song.part || 0
-  if (g.now && part !== g.now) g.note = "Set " + g.now + " is finished. Now comes set " + part + "."
+  if (g.now && part && part !== g.now) g.note = "Set " + g.now + " is finished. Now comes set " + part + "."
   g.now = part
   g.used[part] = (g.used[part] || 0) + 1
   if (g.used[part] === 10) setPlayed(g, part)      // a game that stops early doesn't use up a set
