@@ -186,7 +186,7 @@ function render(){
 // Each phone has its own language. X picks the English or the Swedish text.
 let lang=store.get('tl-lang')||(/^sv/i.test(navigator.language||'')?'sv':'en');
 const X=(en,sv)=>lang==='sv'?sv:en,of=n=>X(n+"'s",/[sxz]$/i.test(n)?n:n+'s'),cards=n=>`${n} ${X(n===1?'card':'cards','kort')}`;
-const SV={pop:'Pop',rock:'Rock',hiphop:'Hiphop',rnb:'R&B och soul',dance:'Dance',kpop:'K-pop',swedish:'Svenskt','60s':'60-tal och äldre','70s':'70-tal','80s':'80-tal','90s':'90-tal','00s':'00-tal','10s':'10-tal','20s':'20-tal',
+const SV={pop:'Pop',rock:'Rock',poprock:'Poprock',psych:'Psykedelisk rock',game:'Spelmusik',film:'Filmmusik',hiphop:'Hiphop',rnb:'R&B och soul',dance:'Dance',kpop:'K-pop',swedish:'Svenskt','60s':'60-tal och äldre','70s':'70-tal','80s':'80-tal','90s':'90-tal','00s':'00-tal','10s':'10-tal','20s':'20-tal',
 "Someone else has to play the song when it's your turn, so at least one more person has to join.":'Någon annan måste spela låten när det är din tur, så minst en person till måste gå med.',
 'Too few songs. Turn on more genres or decades, or add songs of your own.':'För få låtar. Slå på fler genrer eller årtionden, eller lägg till egna låtar.',
 'The song list ran out.':'Låtlistan tog slut.',

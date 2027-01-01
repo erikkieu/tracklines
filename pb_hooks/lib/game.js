@@ -4,9 +4,9 @@ const SONGS = require(`${typeof __hooks === "undefined" ? ".." : __hooks}/lib/so
 const COLORS = ["#d62839", "#1769d2", "#0b8457", "#8b3fc7", "#c4570c", "#0a7f91", "#c02a83", "#59616e", "#6b4a1f", "#2f3e9e"]
 const MAX_TICKETS = 5, MAX_PLAYERS = 10, AWAY_MS = 5 * 60 * 1000, STEAL_MS = 15 * 1000
 
-const GENRES = { pop: "Pop", rock: "Rock", hiphop: "Hip hop", rnb: "R&B and soul", dance: "Dance", kpop: "K-pop", swedish: "Swedish" }
+const GENRES = { pop: "Pop", rock: "Rock", poprock: "Pop rock", psych: "Psychedelic rock", hiphop: "Hip hop", rnb: "R&B and soul", dance: "Dance", kpop: "K-pop", swedish: "Swedish", game: "Video game music", film: "Movie soundtracks" }
 const DECADES = { "60s": "60s and earlier", "70s": "70s", "80s": "80s", "90s": "90s", "00s": "2000s", "10s": "2010s", "20s": "2020s" }
-const ALIAS = { svenskt: "swedish", svensk: "swedish", rnb: "rnb", soul: "rnb", rap: "hiphop" }
+const ALIAS = { poprock: "poprock", psykedeliskrock: "psych", psychedelic: "psych", spelmusik: "game", videogame: "game", game: "game", filmmusik: "film", film: "film", movie: "film", soundtrack: "film", svenskt: "swedish", svensk: "swedish", rnb: "rnb", soul: "rnb", rap: "hiphop" }
 const NAMES = Object.assign({}, GENRES, DECADES), letters = s => s.toLowerCase().replace(/[^a-z]/g, "")
 
 function parse(text) {
@@ -16,8 +16,9 @@ function parse(text) {
     const set = p.length === 5 && /^\d+$/.test(p[4]) && !year.test(p[4]) ? +p.pop() : 0
     const genre = p.length >= 4 && !year.test(p[p.length - 1]) ? p.pop() : ""
     if (p.length < 3 || !year.test(p[p.length - 1])) continue
-    let tags = genre.split(" ").filter(g => GENRES[g])
-    if (!tags.length) tags = [ALIAS[letters(genre)] || Object.keys(GENRES).find(k => letters(GENRES[k]) === letters(genre)) || "own"]
+    const full = ALIAS[letters(genre)] || Object.keys(GENRES).find(k => letters(GENRES[k]) === letters(genre))
+    let tags = full ? [full] : genre.split(" ").filter(g => GENRES[g])
+    if (!tags.length) tags = ["own"]
     out.push({ title: p.slice(0, -2).join(" - ").slice(0, 120), artist: p[p.length - 2].slice(0, 120), year: +p[p.length - 1], tags, set })
   }
   return out
